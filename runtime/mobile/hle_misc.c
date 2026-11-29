@@ -94,12 +94,33 @@ HLE(i_ImmGetContext) { return 0x7e000001; }
 // (12 Nov 2026, the user: phones could not type the nickname at account creation). Not right after the chat box.
 // ImmIsIME must say yes (24 Nov 2026, the user: still no keyboard for the room password / new account name): the
 // field asks ImmIsIME(GetKeyboardLayout(0)) first (0x51fe6c) and never called ImmSetOpenStatus while it said no.
-extern u32 g_tap_ms, g_chat_ms;
+// 24 Nov 2026 later (the user, 1.0.4: "clicking the field does not work still, the keyboard shows up when confirm or
+// cancel is clicked"): a dialog's field takes the focus when the dialog OPENS (no tap -> the 600 ms rule skipped it;
+// tapping a field that already has the focus calls nothing), and Confirm / Cancel hands the focus back to the chat
+// box right after that tap (-> the keyboard for the wrong field). Now by field: the caller's edi is the field
+// (0x51fe8a; the control's ID string is at +0x20). A chat box never opens it (phones type chat in their own chat
+// box, open_chat); any other field opens it when it takes the focus, tap or not, once per focus.
+extern u32 g_chat_ms;
 void plat_open_text(void);
+static void field_name(u32 ctl, char *out, int n) {
+    out[0] = 0;
+    if (ctl < GUEST_HEAP_LO || ctl >= GUEST_HEAP_HI) return;
+    u32 len = M32(ctl + 0x34), cap = M32(ctl + 0x38);          // MSVC std::string: buffer +4, size +0x14, capacity +0x18
+    if (len == 0 || len >= (u32)n) return;
+    u32 s = cap >= 16 ? M32(ctl + 0x24) : ctl + 0x24;
+    if (cap < 16 || (s >= GUEST_HEAP_LO && s < GUEST_HEAP_HI)) { memcpy(out, GS(s), len); out[len] = 0; }
+}
 HLE(i_ImmSetOpenStatus) {
-    static u32 last;
-    u32 now = ms_now();
-    if (ARG(1) && now - g_tap_ms < 600 && now - g_chat_ms > 1500 && now - last > 1500) { last = now; plat_open_text(); }
+    static u32 last, focused;
+    u32 now = ms_now(), ctl = c->edi;
+    if (!ARG(1)) { focused = 0; return 1; }                      // the field lost the focus (0x51fd7b)
+    char name[64];
+    field_name(ctl, name, sizeof name);
+    if (strstr(name, "Chat") || !strcmp(name, "MessageEdit") || !strcmp(name, "VoteEdit")) { focused = 0; return 1; }
+    if (ctl == focused) return 1;                                // still the same field: once per focus
+    focused = ctl;
+    rt_log("text field focus: %s\n", name[0] ? name : "?");
+    if (now - g_chat_ms > 1500 && now - last > 1500) { last = now; plat_open_text(); }
     return 1;
 }
 HLE(a_fail) { return 0x80004005u; }     // E_FAIL: no AVI playback, the game skips its video
