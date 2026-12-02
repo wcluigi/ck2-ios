@@ -15066,7 +15066,6 @@ const FnEnt ck_fn_table[] = {
   {0x009dea58u, F_009dea58},
   {0x009dfe00u, F_009dfe00},
   {0x009dfe49u, F_009dfe49},
-  {0x009dfe6du, F_009dfe6d},
   {0x009dffa8u, F_009dffa8},
   {0x009e009du, F_009e009d},
   {0x009e02a0u, F_009e02a0},
@@ -15117,7 +15116,6 @@ const FnEnt ck_fn_table[] = {
   {0x009e1e8cu, F_009e1e8c},
   {0x009e1ec4u, F_009e1ec4},
   {0x009e1f1au, F_009e1f1a},
-  {0x009e2000u, F_009e2000},
   {0x009e20b9u, F_009e20b9},
   {0x009e20e1u, F_009e20e1},
   {0x009e2102u, F_009e2102},
@@ -15137,6 +15135,18 @@ const FnEnt ck_fn_table[] = {
   {0x009e4b92u, F_009e4b92},
   {0x009e4badu, F_009e4bad},
   {0x009e4be0u, F_009e4be0},
+  {0x009e5100u, F_009e5100},
+  {0x009e5121u, F_009e5121},
+  {0x009e51dfu, F_009e51df},
+  {0x009e52c2u, F_009e52c2},
+  {0x009e5304u, F_009e5304},
+  {0x009e53bfu, F_009e53bf},
+  {0x009e53c5u, F_009e53c5},
+  {0x009e53edu, F_009e53ed},
+  {0x009e53fau, F_009e53fa},
+  {0x009e5422u, F_009e5422},
+  {0x009e5430u, F_009e5430},
+  {0x009e54bfu, F_009e54bf},
   {0x10001000u, F_10001000},
   {0x1000101bu, F_1000101b},
   {0x1000103cu, F_1000103c},
@@ -17227,7 +17237,7 @@ const FnEnt ck_fn_table[] = {
   {0x1040a9d0u, F_1040a9d0},
   {0x1040a9dbu, F_1040a9db},
 };
-const u32 ck_fn_count = 17226;
+const u32 ck_fn_count = 17236;
 const u32 ck_entry = 0x005feba2u;
-const u32 ck_code_ranges[][2] = {{0x401000u, 0x62d000u}, {0x62d000u, 0x62e000u}, {0x9c1000u, 0x9c2000u}, {0x9c4000u, 0x9c5000u}, {0x9c5000u, 0x9c7000u}, {0x9dd000u, 0x9de000u}, {0x9de000u, 0x9e0000u}, {0x9e0000u, 0x9e1000u}, {0x9e1000u, 0x9e2000u}, {0x9e2000u, 0x9e4000u}, {0x9e4000u, 0x9e5000u}, {0x9e5000u, 0x9e6000u}, {0x10001000u, 0x10008000u}, {0x10101000u, 0x1010d000u}, {0x10201000u, 0x1020b000u}, {0x10301000u, 0x10309000u}, {0x10401000u, 0x1040b000u}};
+const u32 ck_code_ranges[][2] = {{0x401000u, 0x62d000u}, {0x62d000u, 0x62e000u}, {0x9c1000u, 0x9c2000u}, {0x9c4000u, 0x9c5000u}, {0x9c5000u, 0x9c7000u}, {0x9dd000u, 0x9de000u}, {0x9de000u, 0x9e0000u}, {0x9e0000u, 0x9e1000u}, {0x9e1000u, 0x9e2000u}, {0x9e2000u, 0x9e4000u}, {0x9e4000u, 0x9e5000u}, {0x9e5000u, 0x9e9000u}, {0x10001000u, 0x10008000u}, {0x10101000u, 0x1010d000u}, {0x10201000u, 0x1020b000u}, {0x10301000u, 0x10309000u}, {0x10401000u, 0x1040b000u}};
 const u32 ck_code_range_count = 17;
