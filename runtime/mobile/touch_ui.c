@@ -77,7 +77,9 @@ static void geom(int i, float *cx, float *cy, float *r) {
     float u = bh * 0.105f;
     const Btn *b = &g_btn[i];
     *cx = b->fx >= 0 ? b->fx * u : bw + b->fx * u;
-    *cy = bh - b->fy * u;
+    int gh, rh, oy;
+    gpu_tall(&gh, &rh, &oy);                       // tablets: the real bottom edge (Esc / Chat: the real top)
+    *cy = bh - b->fy * u + (float)(b->fy > 6 ? -oy : oy);
     *r = b->fr * u;
 }
 static int hit(float x, float y) {
@@ -155,7 +157,9 @@ static void vert(float x, float y, u32 argb, float u, float v) {
     memset(p, 0, sizeof *p);
     int gw, rw, ox;
     gpu_wide(&gw, &rw, &ox);                       // widescreen: the game picture sits ox pixels in
-    p->pos[0] = x + (float)ox; p->pos[1] = y; p->pos[2] = 0; p->pos[3] = 1;
+    int gh, rh, oy;
+    gpu_tall(&gh, &rh, &oy);
+    p->pos[0] = x + (float)ox; p->pos[1] = y + (float)oy; p->pos[2] = 0; p->pos[3] = 1;
     p->diffuse = argb; p->uv[0][0] = u; p->uv[0][1] = v;
 }
 static void state_for(GState *s, GpuTex *tex) {
@@ -169,7 +173,9 @@ static void state_for(GState *s, GpuTex *tex) {
     s->alpha_blend = 1; s->src_blend = 5; s->dst_blend = 6; s->blend_op = 1; s->color_write = 0xf;
     int gw, rw, ox;
     gpu_wide(&gw, &rw, &ox);
-    s->vp_w = (u32)rw; s->vp_h = (u32)bh; s->vp_maxz = 1;
+    int gh, rh, oy;
+    gpu_tall(&gh, &rh, &oy);
+    s->vp_w = (u32)rw; s->vp_h = (u32)rh; s->vp_maxz = 1;
     s->stage[0].colorop = 4; s->stage[0].colorarg1 = 2; s->stage[0].colorarg2 = 0;      // texture x diffuse
     s->stage[0].alphaop = 4; s->stage[0].alphaarg1 = 2; s->stage[0].alphaarg2 = 0;
     s->stage[1].colorop = 1; s->stage[1].alphaop = 1;

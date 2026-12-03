@@ -26,6 +26,7 @@ u32 ms_now(void);
 void ui_mouse(unsigned msg, int x, int y, unsigned buttons);
 void gpu_backbuffer_size(int *w, int *h);
 void gpu_wide(int *gw, int *rw, int *ox);
+void gpu_tall(int *gh, int *rh, int *oy);
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "ck2", __VA_ARGS__)
 
 static struct android_app *g_app;
@@ -157,10 +158,13 @@ static void to_game(float sx, float sy, int *gx, int *gy) {      // undo the let
     gpu_wide(&gw, &rw, &gox);                  // widescreen: the real back buffer is rw wide, the game sits at gox
     if (bw <= 0 || bh <= 0) { bw = 1024; bh = 768; }
     if (rw > bw) bw = rw; else gox = 0;
+    int gh, rh, goy;
+    gpu_tall(&gh, &rh, &goy);                  // tablets: the real back buffer is rh high, the game sits at goy
+    if (rh > bh) bh = rh; else goy = 0;
     float scale = (float)ww / bw < (float)wh / bh ? (float)ww / bw : (float)wh / bh;
     float ox = (ww - bw * scale) / 2, oy = (wh - bh * scale) / 2;
     *gx = (int)((sx - ox) / scale) - gox;
-    *gy = (int)((sy - oy) / scale);
+    *gy = (int)((sy - oy) / scale) - goy;
 }
 // game client pixels -> fractions of the screen (to_game backwards); the Java side multiplies by its view size
 static void to_screen(int gx, int gy, float *fx, float *fy) {
@@ -170,10 +174,13 @@ static void to_screen(int gx, int gy, float *fx, float *fy) {
     gpu_wide(&gw, &rw, &gox);
     if (bw <= 0 || bh <= 0) { bw = 1024; bh = 768; }
     if (rw > bw) bw = rw; else gox = 0;
+    int gh, rh, goy;
+    gpu_tall(&gh, &rh, &goy);                  // tablets: the real back buffer is rh high, the game sits at goy
+    if (rh > bh) bh = rh; else goy = 0;
     float scale = (float)ww / bw < (float)wh / bh ? (float)ww / bw : (float)wh / bh;
     float ox = (ww - bw * scale) / 2, oy = (wh - bh * scale) / 2;
     *fx = ((gx + gox) * scale + ox) / ww;
-    *fy = (gy * scale + oy) / wh;
+    *fy = ((gy + goy) * scale + oy) / wh;
 }
 static u32 g_web_shown[8];                  // web panels on screen (Back goes to the page)
 static int web_shown(void) { for (int i = 0; i < 8; i++) if (g_web_shown[i]) return 1; return 0; }
@@ -184,8 +191,11 @@ void plat_web_panel(u32 hwnd, const char *page, int x, int y, int w, int h, int 
     JNIEnv *env;
     if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK && (*vm)->AttachCurrentThread(vm, &env, 0) != JNI_OK) return;
     float x0, y0, x1, y1;
+    void hud_menu_map(int *x, int *y);         // tablets: menus are drawn scaled about the centre (hud.c)
+    int bx = x + w, by = y + h;
+    hud_menu_map(&x, &y); hud_menu_map(&bx, &by);
     to_screen(x, y, &x0, &y0);
-    to_screen(x + w, y + h, &x1, &y1);
+    to_screen(bx, by, &x1, &y1);
     jobject act = g_app->activity->clazz;
     jmethodID m = (*env)->GetMethodID(env, (*env)->GetObjectClass(env, act), "webPanel", "(ILjava/lang/String;FFFFZ)V");
     jstring js = (*env)->NewStringUTF(env, page);

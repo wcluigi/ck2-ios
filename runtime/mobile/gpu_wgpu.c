@@ -22,6 +22,7 @@ static void *g_surf_win;           // the platform window g_surf was made for
 static WGPUTextureFormat g_surf_fmt;
 static int g_bw, g_bh;                   // real back buffer (wider than the game's when widescreen is on)
 static int g_gw, g_ox;                   // the game's width and where it sits in the real back buffer
+static int g_gh, g_oy;                   // the same downwards: screens less wide than the game's (tablets, iPads)
 // Widescreen (login Graphics option, CK_WIDE): the back buffer takes the screen's shape at the game's height, the
 // game keeps its 1280x720; 3D gets the extra width (d3d9.c), 2D stays in the middle. 0 = the 16:9 picture.
 static int wide_width(int gw, int gh) {
@@ -34,7 +35,25 @@ static int wide_width(int gw, int gh) {
     int w = ((int)((double)gh * sw / sh + 0.5)) & ~1;
     return w > gw ? (w < gw * 2 ? w : gw * 2) : gw;
 }
+// Tablets (4 Dec 2026, the user: every iPad shape, no black bars above and below, picked from the device's own
+// screen): a screen less wide than the game's 16:9 gets a taller back buffer the same way -- 4:3 = 1280x960, the
+// game's 1280x720 in the middle, 3D over the whole height, the HUD at the real edges (hud.c, touch_ui.c).
+static int tall_height(int gw, int gh) {
+    const char *e = getenv("CK_WIDE");
+    if (e && e[0] == '0') return gh;
+    void plat_client_size(int *w, int *h);
+    int sw, sh;
+    plat_client_size(&sw, &sh);
+    if (sw <= 0 || sh <= 0) return gh;
+    int h = ((int)((double)gw * sh / sw + 0.5)) & ~1;
+    return h > gh ? (h < gh * 2 ? h : gh * 2) : gh;
+}
+static void shape(int w, int h) {
+    g_gw = w; g_bw = wide_width(w, h); g_ox = (g_bw - g_gw) / 2;
+    g_gh = h; g_bh = tall_height(w, h); g_oy = (g_bh - g_gh) / 2;
+}
 void gpu_wide(int *gw, int *rw, int *ox) { *gw = g_gw; *rw = g_bw; *ox = g_ox; }
+void gpu_tall(int *gh, int *rh, int *oy) { *gh = g_gh; *rh = g_bh; *oy = g_oy; }
 static GpuTex *g_bb, *g_bbdepth, *g_white;
 // Render quality (Settings 100 / 85 / 70 %: options.txt scale= -> CK_SCALE): the back buffer is drawn that much smaller
 // and scaled up at present (less GPU memory traffic and shading on phone GPUs). The game keeps its own pixels
@@ -373,7 +392,7 @@ static void blit_pipeline(void) {
 }
 
 void gpu_init(void *native_window, int width, int height) {
-    g_gw = width; g_bw = wide_width(width, height); g_bh = height; g_ox = (g_bw - g_gw) / 2;
+    shape(width, height);
     g_inst = wgpuCreateInstance(0);
     WGPUSurfaceDescriptor sd = WGPU_SURFACE_DESCRIPTOR_INIT;
 #ifdef __ANDROID__
@@ -433,8 +452,8 @@ void gpu_init(void *native_window, int width, int height) {
     u32 wpx = 0xffffffffu;
     gpu_tex_upload(g_white, 0, 0, 0, 1, 1, &wpx, 1);
     g_target = 0;
-    rt_log("gpu_wgpu: device ready, back buffer %dx%d (game %d wide at x %d), race 3D at %dx%d (render quality %.0f%%), surface format %d\n",
-           g_bw, g_bh, g_gw, g_ox, bb_w(), bb_h(), g_rs * 100, (int)g_surf_fmt);
+    rt_log("gpu_wgpu: device ready, back buffer %dx%d (game %dx%d at %d,%d), race 3D at %dx%d (render quality %.0f%%), surface format %d\n",
+           g_bw, g_bh, g_gw, g_gh, g_ox, g_oy, bb_w(), bb_h(), g_rs * 100, (int)g_surf_fmt);
     // A low-memory phone (launcher CK_LOWMEM=1) builds pipelines when first drawn, not every shipped one at start: on
     // 4 GB Android phones that burst ran the GPU out ("Not enough memory left") and lost the device (15 Nov 2026 reports)
     const char *lm = getenv("CK_LOWMEM");
@@ -448,11 +467,11 @@ void gpu_init(void *native_window, int width, int height) {
     pthread_attr_destroy(&wa);
 }
 void gpu_resize(int w, int h) {
-    if (w == g_gw && h == g_bh) return;
-    g_gw = w; g_bw = wide_width(w, h); g_bh = h; g_ox = (g_bw - g_gw) / 2;
+    if (w == g_gw && h == g_gh) return;
+    shape(w, h);
     g_bb = tex_new(g_bw, g_bh, 1, 1, 0);    // old one leaks: rare (device reset)
 }
-void gpu_backbuffer_size(int *w, int *h) { *w = g_gw; *h = g_bh; }      // the game's size (touch layout, HUD)
+void gpu_backbuffer_size(int *w, int *h) { *w = g_gw; *h = g_gh; }      // the game's size (touch layout, HUD)
 
 // ---- textures ------------------------------------------------------------------------------------
 static void flush(void);
@@ -478,7 +497,7 @@ GpuTex *gpu_tex_create(const GTexDesc *d) {
     }
     // Render quality also shrinks the game's screen-sized off-screen pictures: on many tracks the whole race world is
     // drawn into one (1280x720) before it reaches the screen, so scaling only the back buffer changed nothing there
-    if (d->rt && !d->depth && g_rs < 1 && d->w == g_gw && d->h == g_bh) {
+    if (d->rt && !d->depth && g_rs < 1 && d->w == g_gw && d->h == g_gh) {
         GpuTex *t = tex_new((int)(d->w * g_rs), (int)(d->h * g_rs), 1, 1, 0);
         t->k = g_rs;
         return t;

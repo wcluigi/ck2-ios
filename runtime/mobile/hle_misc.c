@@ -110,8 +110,24 @@ static void field_name(u32 ctl, char *out, int n) {
     u32 s = cap >= 16 ? M32(ctl + 0x24) : ctl + 0x24;
     if (cap < 16 || (s >= GUEST_HEAP_LO && s < GUEST_HEAP_HI)) { memcpy(out, GS(s), len); out[len] = 0; }
 }
+// 4 Dec 2026 (the user: tapping a text field -- room password and the like -- must work as a click does on PC): the
+// signal above is not one per tap. Measured on the bench in Room Setting: the first tap on Password gave no call,
+// the next tap on Room Name gave the call for Password, a tap on the field that has the focus gives none. So a tap is
+// looked up itself: released on a shown text field (ui_bridge.c ui_edit_at) -> the phone's text box; the game put the
+// focus there on the press, so what is typed lands in it. The signal still opens the box for a field that takes the
+// focus with no tap (a dialog that opens on its own); right after a tap it is left to the tap.
+extern u32 g_tap_ms;
+static u32 g_text_last;
+u32 ui_edit_at(int x, int y);
+void text_field_tap(int x, int y) {
+    u32 now = ms_now();
+    if (now - g_chat_ms < 1500 || now - g_text_last < 1500 || !ui_edit_at(x, y)) return;
+    g_text_last = now;
+    rt_log("text field tapped\n");
+    plat_open_text();
+}
 HLE(i_ImmSetOpenStatus) {
-    static u32 last, focused;
+    static u32 focused;
     u32 now = ms_now(), ctl = c->edi;
     if (!ARG(1)) { focused = 0; return 1; }                      // the field lost the focus (0x51fd7b)
     char name[64];
@@ -120,7 +136,7 @@ HLE(i_ImmSetOpenStatus) {
     if (ctl == focused) return 1;                                // still the same field: once per focus
     focused = ctl;
     rt_log("text field focus: %s\n", name[0] ? name : "?");
-    if (now - g_chat_ms > 1500 && now - last > 1500) { last = now; plat_open_text(); }
+    if (now - g_tap_ms > 1500 && now - g_chat_ms > 1500 && now - g_text_last > 1500) { g_text_last = now; plat_open_text(); }
     return 1;
 }
 HLE(a_fail) { return 0x80004005u; }     // E_FAIL: no AVI playback, the game skips its video

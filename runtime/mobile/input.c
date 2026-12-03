@@ -32,6 +32,7 @@ int hud_touch(int id, int act, int *x, int *y);
 static int g_mouse_ptr = -1;        // the pointer that drives the mouse (first touch not on a race control)
 static int g_down_x, g_down_y;      // where that finger went down (lobby swipe)
 int ui_lobby_swipe(int x0, int y0, int x1, int y1);
+void text_field_tap(int x, int y);
 u32 g_tap_ms, g_chat_ms;            // last tap pressed or released / last chat box opened (hle_misc.c ImmSetOpenStatus, 12 Nov 2026)
 void open_chat(void) { g_chat_ms = ms_now(); plat_open_chat(); }
 static void pointer_hide(void);
@@ -51,7 +52,7 @@ static void touch_event(int id, int act, int x, int y) {
     else if (ui_lobby_swipe(g_down_x, g_down_y, x, y)) {   // a swipe on the room list: page, and join nothing
         ui_mouse(0x200, 0, 0, 1); ui_mouse(0x202, 0, 0, 0); g_mouse_ptr = -1;
     }
-    else { ui_mouse(0x202, x, y, 0); g_mouse_ptr = -1; g_tap_ms = ms_now(); }
+    else { ui_mouse(0x202, x, y, 0); g_mouse_ptr = -1; g_tap_ms = ms_now(); text_field_tap(x, y); }
 }
 
 
@@ -140,11 +141,12 @@ static void pointer_frame(void) {
     float x = g_stick[0], y = g_stick[1], m = sqrtf(x * x + y * y);
     if (m > 0.18f) {                                       // dead zone; slow for small moves, fast at full tilt
         float k = (m > 1 ? 1 : m - 0.18f) / 0.82f, speed = 260 + 1300 * k * k;
-        int gw, rw, ox;
+        int gw, rw, ox, gh, rh, oy;
         gpu_wide(&gw, &rw, &ox);
+        gpu_tall(&gh, &rh, &oy);
         g_px += x / m * speed * dt; g_py += y / m * speed * dt;
         if (g_px < -ox) g_px = (float)-ox; if (g_px > gw + ox - 1) g_px = (float)(gw + ox - 1);
-        if (g_py < 0) g_py = 0; if (g_py > 719) g_py = 719;
+        if (g_py < -oy) g_py = (float)-oy; if (g_py > gh + oy - 1) g_py = (float)(gh + oy - 1);
         g_pvis = 1; g_pused = now;
         if (g_pdown) touch_event(9, 2, (int)g_px, (int)g_py);
         else { int hx = (int)g_px, hy = (int)g_py; hud_touch(9, 2, &hx, &hy); ui_mouse(0x200, hx, hy, 0); }

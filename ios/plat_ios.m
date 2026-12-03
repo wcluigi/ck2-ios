@@ -28,6 +28,7 @@ extern int g_screen_hz;
 void ui_key(int vk, int down);
 void gpu_backbuffer_size(int *w, int *h);
 void gpu_wide(int *gw, int *rw, int *ox);
+void gpu_tall(int *gh, int *rh, int *oy);
 void input_push(int kind, int a, int b, int c, int d);
 void input_controls_load(const char *dir);
 int input_code(int code, int down);
@@ -190,10 +191,13 @@ static void to_game(float sx, float sy, int *gx, int *gy) {      // undo the let
     gpu_wide(&gw, &rw, &gox);
     if (bw <= 0 || bh <= 0) { bw = 1024; bh = 768; }
     if (rw > bw) bw = rw; else gox = 0;
+    int gh, rh, goy;
+    gpu_tall(&gh, &rh, &goy);                  // tablets: the real back buffer is rh high, the game sits at goy
+    if (rh > bh) bh = rh; else goy = 0;
     float scale = (float)ww / bw < (float)wh / bh ? (float)ww / bw : (float)wh / bh;
     float ox = (ww - bw * scale) / 2, oy = (wh - bh * scale) / 2;
     *gx = (int)((sx - ox) / scale) - gox;
-    *gy = (int)((sy - oy) / scale);
+    *gy = (int)((sy - oy) / scale) - goy;
 }
 // keyboard: USB HID usage -> Android key code (for Settings > Controls) / Windows VK (typing)
 static int hid_to_android(long u) {
@@ -340,12 +344,21 @@ static void *game_thread(void *p) {
     [super viewDidAppear:a];
     [self.view becomeFirstResponder];
     [self.view layoutIfNeeded];
+    // 120 Hz screens (4 Dec 2026, the user: frame rate cap 120 still showed 60): iOS runs a ProMotion panel above
+    // 60 Hz only while something asks for it, and the game presents from its own thread with no display link. An
+    // idle link that asks for the panel's top rate is that request; the game's own limiter still does the capping.
+    CADisplayLink *dl = [CADisplayLink displayLinkWithTarget:self selector:@selector(hzTick:)];
+    float top = (float)UIScreen.mainScreen.maximumFramesPerSecond;
+    if (@available(iOS 15.0, *)) dl.preferredFrameRateRange = CAFrameRateRangeMake(top, top, top);
+    else dl.preferredFramesPerSecond = (NSInteger)top;
+    [dl addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
     pthread_attr_t at;
     pthread_attr_init(&at);
     pthread_attr_setstacksize(&at, 64u << 20);            // recompiled code nests deeply
     pthread_t t;
     pthread_create(&t, &at, game_thread, 0);
 }
+- (void)hzTick:(CADisplayLink *)dl { (void)dl; }
 - (BOOL)prefersStatusBarHidden { return YES; }
 - (BOOL)prefersHomeIndicatorAutoHidden { return YES; }
 - (UIRectEdge)preferredScreenEdgesDeferringSystemGestures { return UIRectEdgeAll; }   // no accidental home swipes in a race
@@ -376,10 +389,13 @@ static void to_screen(int gx, int gy, float *fx, float *fy) {
     gpu_wide(&gw, &rw, &gox);
     if (bw <= 0 || bh <= 0) { bw = 1024; bh = 768; }
     if (rw > bw) bw = rw; else gox = 0;
+    int gh, rh, goy;
+    gpu_tall(&gh, &rh, &goy);                  // tablets: the real back buffer is rh high, the game sits at goy
+    if (rh > bh) bh = rh; else goy = 0;
     float scale = (float)ww / bw < (float)wh / bh ? (float)ww / bw : (float)wh / bh;
     float ox = (ww - bw * scale) / 2, oy = (wh - bh * scale) / 2;
     *fx = ((gx + gox) * scale + ox) / ww;
-    *fy = (gy * scale + oy) / wh;
+    *fy = ((gy + goy) * scale + oy) / wh;
 }
 
 static WKWebView *web_new(id<WKScriptMessageHandler> handler) {
@@ -555,8 +571,11 @@ static void web_remove(CKWebPanel *p) {
 
 void plat_web_panel(uint32_t hwnd, const char *page, int x, int y, int w, int h, int visible) {      // game thread
     float x0, y0, x1, y1;
+    void hud_menu_map(int *x, int *y);         // tablets: menus are drawn scaled about the centre (hud.c)
+    int bx = x + w, by = y + h;
+    hud_menu_map(&x, &y); hud_menu_map(&bx, &by);
     to_screen(x, y, &x0, &y0);
-    to_screen(x + w, y + h, &x1, &y1);
+    to_screen(bx, by, &x1, &y1);
     NSString *pg = [NSString stringWithUTF8String:page ? page : ""] ?: @"";
     dispatch_async(dispatch_get_main_queue(), ^{
         if (!g_panels) g_panels = [NSMutableDictionary dictionary];

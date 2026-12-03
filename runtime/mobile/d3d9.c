@@ -1136,8 +1136,9 @@ static void draw_common(u32 prim, u32 first_vertex, u32 nverts, const u8 *ib, in
     }
     Res *rtr = res_of(g_rt_obj);
     int to_bb = !rtr || rtr->is_backbuffer;
-    int gw, rw, ox;
+    int gw, rw, ox, gh, rh, oy;
     gpu_wide(&gw, &rw, &ox);
+    gpu_tall(&gh, &rh, &oy);
     int full = g_st.vp_x == 0 && g_st.vp_y == 0 && (int)g_st.vp_w >= gw && (int)g_st.vp_h >= g_bb_h;
     const float *P = g_st.proj.m;
     // the screen, or a screen-sized off-screen picture (many tracks draw the whole race world into one first)
@@ -1164,7 +1165,8 @@ static void draw_common(u32 prim, u32 first_vertex, u32 nverts, const u8 *ib, in
         float r = sqrtf(s0 > s1 ? (s0 > s2 ? s0 : s2) : (s1 > s2 ? s1 : s2)) * bs[3] * 1.05f + 1.f;   // a little slack
         float kx = to_bb && ox > 0 ? (float)gw / (float)rw : 1.f;             // widescreen narrows column 0
         // clip = view * P (row vectors): column j = (P[j], P[4+j], P[8+j], P[12+j]); planes w+x, w-x, w+y, w-y, z, w-z
-        float c0[4] = {P[0] * kx, P[4] * kx, P[8] * kx, P[12] * kx}, c1[4] = {P[1], P[5], P[9], P[13]};
+        float ky = to_bb && oy > 0 ? (float)gh / (float)rh : 1.f;             // tablets: column 1 the same
+        float c0[4] = {P[0] * kx, P[4] * kx, P[8] * kx, P[12] * kx}, c1[4] = {P[1] * ky, P[5] * ky, P[9] * ky, P[13] * ky};
         float c2[4] = {P[2], P[6], P[10], P[14]}, c3[4] = {P[3], P[7], P[11], P[15]};
         float pl[6][4];
         for (int q = 0; q < 4; q++) {
@@ -1276,18 +1278,20 @@ send:
     // sides), full-screen 2D stretched; other 2D and partial viewports keep their place, centred.
     // g_st is patched in place and restored after the draw: copying the 2.7 KB state for every back-buffer draw was
     // ~40 % of the game thread in memcpy at 750 draws a frame (5 Nov 2026 profile)
-    struct { u32 vp_x, vp_y, vp_w, vp_h; int sc[4]; float p0, p4, p8, p12; } keep;
-    int patched = to_bb && (ox > 0 || xf.on);
+    // Tablets (gpu_tall): the same downwards -- 3D over the whole height, full-screen 2D stretched, the rest oy lower.
+    struct { u32 vp_x, vp_y, vp_w, vp_h; int sc[4]; float p0, p4, p8, p12, p1, p5, p9, p13; } keep;
+    int patched = to_bb && (ox > 0 || oy > 0 || xf.on);
     GState *ws = &g_st;
     if (patched) {
         keep.vp_x = g_st.vp_x; keep.vp_y = g_st.vp_y; keep.vp_w = g_st.vp_w; keep.vp_h = g_st.vp_h;
         memcpy(keep.sc, g_st.scissor, sizeof keep.sc);
         keep.p0 = g_st.proj.m[0]; keep.p4 = g_st.proj.m[4]; keep.p8 = g_st.proj.m[8]; keep.p12 = g_st.proj.m[12];
+        keep.p1 = g_st.proj.m[1]; keep.p5 = g_st.proj.m[5]; keep.p9 = g_st.proj.m[9]; keep.p13 = g_st.proj.m[13];
         if (xf.on) {
 #define XF_X(v) (xf.x + ((float)(v) - xf.sx) * xf.s)
 #define XF_Y(v) (xf.y + ((float)(v) - xf.sy) * xf.s)
             if (!full) {
-                float vx = XF_X(keep.vp_x) + (float)ox, vy = XF_Y(keep.vp_y);
+                float vx = XF_X(keep.vp_x) + (float)ox, vy = XF_Y(keep.vp_y) + (float)oy;
                 ws->vp_x = vx > 0 ? (u32)(vx + 0.5f) : 0; ws->vp_y = vy > 0 ? (u32)(vy + 0.5f) : 0;
                 ws->vp_w = (u32)(keep.vp_w * xf.s + 0.5f); ws->vp_h = (u32)(keep.vp_h * xf.s + 0.5f);
             }
@@ -1298,17 +1302,26 @@ send:
 #undef XF_X
 #undef XF_Y
         }
-        if (full) ws->vp_w = (u32)rw; else if (!xf.on) ws->vp_x += (u32)ox;
-        if (ws->scissor_enable) { ws->scissor[0] += ox; ws->scissor[2] += ox; }
+        if (full) { ws->vp_w = (u32)rw; ws->vp_h = (u32)rh; } else if (!xf.on) { ws->vp_x += (u32)ox; ws->vp_y += (u32)oy; }
+        if (ws->scissor_enable) { ws->scissor[0] += ox; ws->scissor[2] += ox; ws->scissor[1] += oy; ws->scissor[3] += oy; }
         if (d.pretransformed) {
             float x0 = g_vbuf[0].pos[0], x1 = x0;
             for (u32 i = 1; i < nverts; i++) { float x = g_vbuf[i].pos[0]; if (x < x0) x0 = x; if (x > x1) x1 = x; }
             float k = (float)rw / (float)gw;
-            if (full && !xf.on && x0 <= 1 && x1 >= gw - 1) for (u32 i = 0; i < nverts; i++) g_vbuf[i].pos[0] *= k;   // full-screen overlay
+            int wide = full && !xf.on && x0 <= 1 && x1 >= gw - 1;
+            if (wide) for (u32 i = 0; i < nverts; i++) g_vbuf[i].pos[0] *= k;   // full-screen overlay
             else for (u32 i = 0; i < nverts; i++) g_vbuf[i].pos[0] += (float)ox;
+            if (oy > 0) {      // stretched only when it covers the whole game screen (a 4:3 panel keeps its shape)
+                float y0 = g_vbuf[0].pos[1], y1 = y0, ky = (float)rh / (float)gh;
+                for (u32 i = 1; i < nverts; i++) { float y = g_vbuf[i].pos[1]; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+                if (wide && y0 <= 1 && y1 >= gh - 1) for (u32 i = 0; i < nverts; i++) g_vbuf[i].pos[1] *= ky;
+                else for (u32 i = 0; i < nverts; i++) g_vbuf[i].pos[1] += (float)oy;
+            }
         } else if (full) {
             float k = (float)gw / (float)rw;               // column 0 = clip x (row vectors): same pixels per unit
             ws->proj.m[0] *= k; ws->proj.m[4] *= k; ws->proj.m[8] *= k; ws->proj.m[12] *= k;
+            k = (float)gh / (float)rh;
+            ws->proj.m[1] *= k; ws->proj.m[5] *= k; ws->proj.m[9] *= k; ws->proj.m[13] *= k;
         }
         d.st = ws;
     }
@@ -1317,6 +1330,7 @@ send:
         g_st.vp_x = keep.vp_x; g_st.vp_y = keep.vp_y; g_st.vp_w = keep.vp_w; g_st.vp_h = keep.vp_h;
         memcpy(g_st.scissor, keep.sc, sizeof keep.sc);
         g_st.proj.m[0] = keep.p0; g_st.proj.m[4] = keep.p4; g_st.proj.m[8] = keep.p8; g_st.proj.m[12] = keep.p12;
+        g_st.proj.m[1] = keep.p1; g_st.proj.m[5] = keep.p5; g_st.proj.m[9] = keep.p9; g_st.proj.m[13] = keep.p13;
     }
 }
 static u32 prim_verts(u32 prim, u32 count) {

@@ -50,6 +50,14 @@ static void load(void) {
         }
         fclose(f);
     }
+    // tablets (gpu_tall): what the player did not place keeps its distance to the real top / bottom edge
+    int gh, rh, oy;
+    gpu_tall(&gh, &rh, &oy);
+    for (int i = 0; oy > 0 && i < g_nel; i++) {
+        HudElem *e = &g_el[i];
+        if (e->moved || !strncmp(e->name, "touch_", 6)) continue;       // buttons: touch_ui.c geom
+        e->y = e->sy + (e->sy + e->sh / 2 < gh / 2 ? -oy : oy); e->moved = 1;
+    }
     rt_log("hud: %d elements, %d placed by the player\n", g_nel, moved);
 }
 static const HudElem *find(const char *name) {
@@ -229,6 +237,23 @@ static void shot_frame(void) {       // hud_frame, once per Present
 // Anything else (Players Online, shops, message boxes) is drawn where the game puts it together with everything
 // inside it -- never torn apart. Taps are mapped back to where the game has its controls (hud_touch).
 typedef struct { float sx, sy, sw, sh, x, y, s; } Part;
+// Tablets, outside races (4 Dec 2026, the user: every iPad shape, no black bars above and below): the game's menus
+// are 4:3 pictures (800x600 at 1.2x) in the middle of its 16:9 screen, so on a screen taller than 16:9 everything 2D
+// grows about the centre until the height is filled -- on a 4:3 iPad exactly the whole screen; a 16:9 background
+// loses its sides instead of being stretched. Races keep 1:1: the HUD goes to the real edges (load, touch_ui.c).
+float hud_menu_scale(void) {
+    int gh, rh, oy;
+    gpu_tall(&gh, &rh, &oy);
+    if (oy <= 0 || hud_race_recent(2000)) return 1;
+    float k = (float)rh / (float)gh;
+    return k > 4 / 3.f ? 4 / 3.f : k;
+}
+// game pixels -> where they are shown (web panels over the game: plat_web_panel)
+void hud_menu_map(int *x, int *y) {
+    float k = hud_menu_scale();
+    *x = (int)(640 + (*x - 640) * k); *y = (int)(360 + (*y - 360) * k);
+}
+static void menu_xf(HudXf *xf, float k) { xf->on = 1; xf->sx = xf->x = 640; xf->sy = xf->y = 360; xf->s = k; }
 enum { UPPER, CHAT, ICON0 };
 #define NICON 5
 static const float g_icon_x[NICON] = {880, 947, 1014, 1048, 1082};   // chat bar icons (30x30 at y 678): emoji, sound,
@@ -301,15 +326,18 @@ static void apply(HudXf *xf, const Part *p) { xf->on = 1; xf->sx = p->sx; xf->sy
 // 3D in a sub-viewport (the karts on the player cards): moves with its part
 void hud_rect(float x, float y, float w, float h, HudXf *xf) {
     xf->on = 0;
-    if (!chan_on()) return;
-    int k = chan_part(x, y, x + w, y + h, 0);
+    int k = chan_on() ? chan_part(x, y, x + w, y + h, 0) : -1;
+    float mk = hud_menu_scale();
     if (k >= 0) apply(xf, &g_part[k]);
+    else if (mk != 1) menu_xf(xf, mk);
 }
 void open_chat(void);
 // a touch (touch_event): 1 = taken here (the chat button); else *x / *y are mapped to where the game has that control
 int hud_touch(int id, int act, int *px, int *py) {
     static int btn_ptr = -1;
-    if (!chan_on()) { btn_ptr = -1; return 0; }
+    float mk = hud_menu_scale();          // tablets: what is only scaled (popups, screens other than lobby / room)
+    int ux = (int)(640 + (*px - 640) / mk), uy = (int)(360 + (*py - 360) / mk);
+    if (!chan_on()) { btn_ptr = -1; *px = ux; *py = uy; return 0; }
     float x = (float)*px, y = (float)*py;
     if (id == btn_ptr) { if (act == 1) btn_ptr = -1; return 1; }
     if (act == 0 && (x - g_btn_x) * (x - g_btn_x) + (y - g_btn_y) * (y - g_btn_y) < g_btn_r * g_btn_r * 2) {
@@ -317,7 +345,7 @@ int hud_touch(int id, int act, int *px, int *py) {
         btn_ptr = id;
         return 1;
     }
-    if (in_rects(g_popl, g_npopl, x, y, x, y)) return 0;                       // a popup: where the game drew it
+    if (in_rects(g_popl, g_npopl, (float)ux, (float)uy, (float)ux, (float)uy)) { *px = ux; *py = uy; return 0; }   // a popup: where the game drew it
     int hit = -1;
     if (g_sheet) {
         const Part *c = &g_part[CHAT];
@@ -385,7 +413,15 @@ static int welcome_bar(const void *tex, float x0, float y0, float w, float h) {
     return dark;
 }
 
+static void hud_draw0(GVert *v, u32 n, const void *tex, HudXf *xf);
 void hud_draw(GVert *v, u32 n, const void *tex, HudXf *xf) {
+    hud_draw0(v, n, tex, xf);
+    float k = hud_menu_scale();
+    if (xf->on || k == 1) return;        // a lobby / room part has its own place
+    menu_xf(xf, k);
+    for (u32 i = 0; i < n; i++) { v[i].pos[0] = 640 + (v[i].pos[0] - 640) * k; v[i].pos[1] = 360 + (v[i].pos[1] - 360) * k; }
+}
+static void hud_draw0(GVert *v, u32 n, const void *tex, HudXf *xf) {
     xf->on = 0;
     if (!n) return;
     if (!g_loaded) load();
@@ -417,6 +453,8 @@ void hud_draw(GVert *v, u32 n, const void *tex, HudXf *xf) {
         }
         return;
     }
+    int gh_, rh_, oy_;
+    gpu_tall(&gh_, &rh_, &oy_);
     // phone UI overlay (plat.c: <image dir>/mobile/data/config/GUI.xml): the menus are laid out for the phone by the
     // game's own XML, so the lobby / room remap below stays off
     static int phone_ui = -1;
@@ -428,7 +466,8 @@ void hud_draw(GVert *v, u32 n, const void *tex, HudXf *xf) {
         rt_log("hud: phone UI layouts %s\n", phone_ui ? "present: lobby/room remap off" : "absent");
     }
     // the lobby / room: the chat strip (959x39 at 159,557) is drawn on both -> their layout from the next frame
-    if (!phone_ui && x0 > 156 && x0 < 162 && y0 > 554 && y0 < 560 && w > 954 && w < 964 && h > 34 && h < 44) g_chan_seen = g_frame_no;
+    // (tablets: the game's own lobby / room fills the height, chat and all -- hud_menu_scale -- so no remap there)
+    if (!phone_ui && oy_ <= 0 && x0 > 156 && x0 < 162 && y0 > 554 && y0 < 560 && w > 954 && w < 964 && h > 34 && h < 44) g_chan_seen = g_frame_no;
     if (chan_on()) {
         int k = chan_part(x0, y0, x1, y1, 1);
         if (k == -2) { for (u32 i = 1; i < n; i++) v[i] = v[0]; return; }      // the chat strip, sheet closed
@@ -441,7 +480,8 @@ void hud_draw(GVert *v, u32 n, const void *tex, HudXf *xf) {
         }
         return;
     }
-    if (!user32_cursor_hidden()) return;
+    // (tablets: the HUD keeps its place at the real edges while the race's Esc menu shows the cursor)
+    if (!user32_cursor_hidden() && !(oy_ > 0 && hud_race_recent(2000))) return;
     // The race intro's black bars (RacingGUIHigh StartInfoImageUp 1280x64 at 0,0 and StartInfoImageBottom 1280x128 at
     // 0,672: laid out for 800 high, so on the phone's 720 the bottom one sat off its edge) are not drawn on phones (17 Nov
     // 2026, the user: "disable that black frame on welcome banner, sometimes it is not on the right place on mobile";

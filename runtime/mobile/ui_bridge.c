@@ -97,6 +97,36 @@ static void abs_rect(u32 ctl, float r[4]) {      // design px, absolute
     r[2] -= r[0]; r[3] -= r[1];
     r[0] += x; r[1] += y;
 }
+// The text field (SingleLineEdit, vtable 0x652b08) shown under a game pixel (1280x720 client: 160 + 1.2 x, 1.2 y of
+// the design), 0 = none. Chat lines are left out: phones type chat in their own chat box. The walk starts at every
+// control the game has searched under and only goes through shown ones.
+static u32 edit_in(u32 ctl, float dx, float dy, int depth, u32 *budget) {
+    if (depth > 40 || !ctl_ok(ctl) || !M8(ctl + 0x3e)) return 0;
+    if (M32(ctl) == 0x652b08) {
+        float r[4];
+        char nm[64];
+        abs_rect(ctl, r);
+        if (dx < r[0] || dx >= r[0] + r[2] || dy < r[1] || dy >= r[1] + r[3] || !shown(ctl)) return 0;
+        gui_name(ctl, nm, sizeof nm);
+        return strstr(nm, "Chat") || !strcmp(nm, "MessageEdit") || !strcmp(nm, "VoteEdit") ? 0 : ctl;
+    }
+    u32 head = M32(ctl + 0x64);
+    if (!gp_ok(head)) return 0;
+    for (u32 node = M32(head); gp_ok(node) && node != head; node = M32(node)) {
+        if (!*budget || !--*budget) return 0;
+        u32 r = edit_in(M32(node + 8), dx, dy, depth + 1, budget);
+        if (r) return r;
+    }
+    return 0;
+}
+u32 ui_edit_at(int x, int y) {
+    u32 budget = 20000;
+    for (int i = 0; i < g_nroots; i++) {
+        u32 r = edit_in(g_roots[i], (x - 160) / 1.2f, y / 1.2f, 0, &budget);
+        if (r) return r;
+    }
+    return 0;
+}
 static u32 find_in(u32 ctl, const char *nm, u32 nlen, int depth, u32 *budget, int want_shown) {
     if (depth > 40 || !ctl_ok(ctl)) return 0;
     u32 head = M32(ctl + 0x64);

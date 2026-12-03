@@ -92,4 +92,5 @@ void gpu_backbuffer_size(int *w, int *h);     // the game's size
 // hud.c: a 2D draw / sub-viewport moved with a screen part: p' = (x, y) + (p - (sx, sy)) * s, game coordinates
 typedef struct { int on; float sx, sy, x, y, s; } HudXf;
 void gpu_wide(int *game_w, int *real_w, int *offset_x);   // widescreen: real back buffer width, game picture offset
+void gpu_tall(int *game_h, int *real_h, int *offset_y);   // tablets: real back buffer height, game picture offset
 int gpu_read_target(GpuTex *t, u32 *rgba_out, int w, int h);   // for GetRenderTargetData; may return 0
