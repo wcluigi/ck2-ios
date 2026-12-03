@@ -531,6 +531,7 @@ GpuTex *gpu_tex_create(const GTexDesc *d) {
 }
 int gpu_has_etc2(void) { return g_etc2; }
 int gpu_tex_screen(const GpuTex *t) { return t && t->screen; }
+float gpu_sharp(void) { return g_ks; }
 void gpu_tex_upload_etc2(GpuTex *t, int level, const u8 *blocks, int w, int h) {
     if (!t || !t->etc || (level & 15) >= t->levels) return;
     level &= 15;

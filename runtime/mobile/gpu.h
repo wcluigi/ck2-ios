@@ -93,5 +93,6 @@ void gpu_backbuffer_size(int *w, int *h);     // the game's size
 typedef struct { int on; float sx, sy, x, y, s; } HudXf;
 void gpu_wide(int *game_w, int *real_w, int *offset_x);   // widescreen: real back buffer width, game picture offset
 void gpu_tall(int *game_h, int *real_h, int *offset_y);   // tablets: real back buffer height, game picture offset
+float gpu_sharp(void);                    // screen pixels per game pixel on the back buffer (1..3)
 int gpu_tex_screen(const GpuTex *t);       // a screen-sized off-screen picture kept in the real screen's shape
 int gpu_read_target(GpuTex *t, u32 *rgba_out, int w, int h);   // for GetRenderTargetData; may return 0

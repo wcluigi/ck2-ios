@@ -31,6 +31,7 @@ typedef struct Res {
     int dirty[6][14];
     // surface
     int parent, level, face, is_backbuffer, is_depth;
+    int hi_s;                // the GPU copy is this many times larger than w x h (a text picture, upload_level)
     // buffers
     u32 size, fvf;
     u32 uid, ver, lock_frame;                    // static geometry cache: identity, write count, frame of the last write
@@ -318,9 +319,37 @@ static void enc_drain(void) {
         d = nx;
     }
 }
+// The GPU texture of t at k times its size (1 = its own): made again when that changes; stages that have it bound follow.
+static GState g_st;
+static void tex_gpu_scale(Res *t, int k) {
+    if ((t->hi_s ? t->hi_s : 1) == k) return;
+    GpuTex *old = t->gt;
+    GTexDesc d = {(int)t->w * k, (int)t->h * k, 1, 0, 0, t->fmt};
+    t->gt = gpu_tex_create(&d);
+    t->hi_s = k > 1 ? k : 0;
+    for (int i = 0; i < 8; i++) if (g_st.tex[i] == old) g_st.tex[i] = t->gt;
+    gpu_tex_destroy(old);
+}
+int text_hi_match(const u8 *px, u32 pitch, u32 w, u32 h, const u8 **hi, u32 *bw, u32 *bh);
 static void upload_level(Res *t, int face, int l) {
     if (!t->gt || !t->mem[face][l]) return;
     u32 w = t->lw[l], h = t->lh[l];
+    // Sharp text (hle_gdi.c text_hi_match): a texture that holds exactly one of the game's text pictures gets the
+    // larger copy of it; the game's own pixels stay as they are.
+    if (t->kind == K_TEX && t->fmt == 21 && t->levels == 1 && !l && !face && !t->etc && !(t->usage & 1) && !t->parent) {
+        const u8 *hi; u32 bw, bh;
+        int k = text_hi_match((const u8 *)HP(t->mem[0][0]), t->pitch[0], w, h, &hi, &bw, &bh);
+        if (k > 1) {
+            u32 W = w * (u32)k, H = h * (u32)k, *big = calloc((size_t)W * H, 4);
+            for (u32 y = 0; y < bh * (u32)k; y++) to_rgba(21, hi + (size_t)y * bw * (u32)k * 4, bw * (u32)k * 4, bw * (u32)k, 1, big + (size_t)y * W);
+            tex_gpu_scale(t, k);
+            gpu_tex_upload(t->gt, 0, 0, 0, (int)W, (int)H, big, (int)W);
+            free(big);
+            static int nlog; if (nlog++ < 5) rt_log("text: a %ux%u label shown from its %dx copy\n", bw, bh, k);
+            return;
+        }
+        if (t->hi_s) tex_gpu_scale(t, 1);            // the texture now holds something else
+    }
     u64 t0 = us_now();
     u32 *tmp = malloc((size_t)w * h * 4);
     to_rgba(t->fmt, (u8 *)HP(t->mem[face][l]), t->pitch[l], w, h, tmp);
@@ -1073,6 +1102,11 @@ static void read_elem(const u8 *p, int type, float out[4]) {
     case 10: for (int i = 0; i < 4; i++) out[i] = ((const s16 *)p)[i] / 32767.f; break;
     case 11: for (int i = 0; i < 2; i++) out[i] = ((const u16 *)p)[i] / 65535.f; break;
     case 12: for (int i = 0; i < 4; i++) out[i] = ((const u16 *)p)[i] / 65535.f; break;
+    // UDEC3 / DEC3N: three 10-bit numbers in one dword. The game's models keep their normals as DEC3N; left out, every
+    // such normal read as 0 -- the power-up crystals' rainbow shine (a camera-space-normal texture pass) came out as
+    // one flat colour (4 Dec 2026, the user: "show the real color/texture of powerup crystals").
+    case 13: { u32 v; memcpy(&v, p, 4); for (int i = 0; i < 3; i++) out[i] = (float)((v >> (10 * i)) & 1023); break; }
+    case 14: { u32 v; memcpy(&v, p, 4); for (int i = 0; i < 3; i++) { int q = (int)((v >> (10 * i)) & 1023); if (q & 512) q -= 1024; out[i] = q < -511 ? -1.f : q / 511.f; } break; }
     case 15: case 16: {
         for (int i = 0; i < (type == 15 ? 2 : 4); i++) {
             u16 h = ((const u16 *)p)[i];
@@ -1210,6 +1244,14 @@ static void draw_common(u32 prim, u32 first_vertex, u32 nverts, const u8 *ib, in
             rt_log("fd: tex %08x %ux%u fmt %u | blend %d %u/%u zw %u at %u ref %u | nv %u stored %d r %.0f | to_bb %d rt %ux%u | op %u tf %08x\n",
                    tr ? tr->hash : 0, tr ? tr->w : 0, tr ? tr->h : 0, tr ? tr->fmt : 0, g_st.alpha_blend, g_st.src_blend, g_st.dst_blend, g_st.zwrite,
                    g_st.alpha_test, g_st.alpha_ref, nverts, stored, stored ? bs[3] : 0, to_bb, rtr ? rtr->w : 0, rtr ? rtr->h : 0, g_st.stage[0].colorop, g_st.texture_factor);
+            Res *tr1 = res_of(g_tex_obj[1]);
+            rt_log("fd:   stage0 color %u(%x,%x) alpha %u(%x,%x) tci %x tt %x | stage1 tex %08x color %u(%x,%x) alpha %u(%x,%x) tci %x tt %x | light %d mat %.2f %.2f %.2f %.2f amb %08x cv %d dsrc %u%c",
+                   g_st.stage[0].colorop, g_st.stage[0].colorarg1, g_st.stage[0].colorarg2, g_st.stage[0].alphaop, g_st.stage[0].alphaarg1, g_st.stage[0].alphaarg2, g_st.stage[0].texcoordindex, g_st.stage[0].ttflags,
+                   tr1 ? tr1->hash : 0, g_st.stage[1].colorop, g_st.stage[1].colorarg1, g_st.stage[1].colorarg2, g_st.stage[1].alphaop, g_st.stage[1].alphaarg1, g_st.stage[1].alphaarg2, g_st.stage[1].texcoordindex, g_st.stage[1].ttflags,
+                   g_st.lighting, g_st.mat_diffuse[0], g_st.mat_diffuse[1], g_st.mat_diffuse[2], g_st.mat_diffuse[3], g_st.ambient, g_st.color_vertex, g_st.diffuse_src, 10);
+            rt_log("fd:   normals %d diffuse %d ntex %d | texm0 [%.2f %.2f %.2f %.2f | %.2f %.2f %.2f %.2f | %.2f %.2f %.2f %.2f | %.2f %.2f %.2f %.2f] fvf %x%c", d.has_normal, d.has_diffuse, d.ntex,
+                   g_st.texm[0].m[0], g_st.texm[0].m[1], g_st.texm[0].m[2], g_st.texm[0].m[3], g_st.texm[0].m[4], g_st.texm[0].m[5], g_st.texm[0].m[6], g_st.texm[0].m[7],
+                   g_st.texm[0].m[8], g_st.texm[0].m[9], g_st.texm[0].m[10], g_st.texm[0].m[11], g_st.texm[0].m[12], g_st.texm[0].m[13], g_st.texm[0].m[14], g_st.texm[0].m[15], g_fvf, 10);
         }
     }
     if (d.pretransformed) g_perf.flat++; else if (!stored) g_perf.dyn3d++;

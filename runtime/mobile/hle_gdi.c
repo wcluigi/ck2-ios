@@ -22,6 +22,8 @@ typedef struct {
     PathStr *strs; int nstr;
     // graphics
     u32 image; float m[6];
+    // image: the same picture drawn again at hs times the size (sharp text, see text_hi_match), host memory
+    u8 *hi; int hs; u32 serial;
 } GObj;
 static GObj *gnew(int kind) { GObj *o = calloc(1, sizeof *o); o->kind = kind; o->m[0] = o->m[3] = 1; return o; }
 static u32 gh(GObj *o) { return handle_new(H_OTHER, o); }
@@ -31,9 +33,11 @@ static void gdel(u32 h) {
     if (!o || o->type != H_OTHER) return;
     GObj *g = o->obj;
     free(g->strs);
+    free(g->hi);
     free(g);
     handle_free(h);
 }
+int text_hi_scale(void);
 static float argf(CPU *c, int n) { float f; u32 v = ARG(n); memcpy(&f, &v, 4); return f; }
 
 // ---- pixel helpers ----------------------------------------------------------------------------------
@@ -251,6 +255,12 @@ HLE(p_CreateBitmapFromScan0) {
     o->w = ARG(0); o->h = ARG(1);
     o->stride = ARG(4) && ARG(2) ? ARG(2) : o->w * 4;
     o->bits = ARG(4) ? ARG(4) : gcalloc(o->stride * o->h);
+    // an empty picture of the game's text size: everything drawn into it is drawn again, larger (text_hi_match)
+    if (!ARG(4) && o->w && o->h && o->w <= 2048 && o->h <= 512 && text_hi_scale() > 1) {
+        static u32 serial;
+        o->hs = text_hi_scale(); o->serial = ++serial;
+        o->hi = calloc((size_t)o->w * o->hs * o->h * o->hs, 4);
+    }
     M32(ARG(5)) = gh(o);
     return 0;
 }
@@ -311,30 +321,29 @@ static void path_cov(GObj *p, const float m[6], u8 *cov, int w, int h) {
     }
     free(tmp);
 }
-static void image_paint(GObj *img, const u8 *cov, u32 argb) {
-    for (u32 y = 0; y < img->h; y++) {
-        u8 *row = (u8 *)HP(img->bits + img->stride * y);
-        for (u32 x = 0; x < img->w; x++) if (cov[y * img->w + x]) blend(row + 4 * x, argb, cov[y * img->w + x]);
+// A picture's pixels: the game's own (guest memory) or the larger copy.
+typedef struct { u8 *base; u32 w, h, stride; } Tgt;
+static Tgt tgt_lo(GObj *img) { return (Tgt){(u8 *)HP(img->bits), img->w, img->h, img->stride}; }
+static Tgt tgt_hi(GObj *img) { return (Tgt){img->hi, img->w * (u32)img->hs, img->h * (u32)img->hs, img->w * (u32)img->hs * 4}; }
+static void image_paint(Tgt t, const u8 *cov, u32 argb) {
+    for (u32 y = 0; y < t.h; y++) {
+        u8 *row = t.base + t.stride * y;
+        for (u32 x = 0; x < t.w; x++) if (cov[y * t.w + x]) blend(row + 4 * x, argb, cov[y * t.w + x]);
     }
 }
-HLE(p_FillPath) {
-    GObj *G, *img = gfx_image(ARG(0), &G), *br = gof(ARG(1)), *p = gof(ARG(2));
-    if (!img || !br || !p) return 0;
-    u8 *cov = malloc((size_t)img->w * img->h);
-    path_cov(p, G->m, cov, (int)img->w, (int)img->h);
-    image_paint(img, cov, br->argb);
+static void fill_path(Tgt t, GObj *p, const float m[6], u32 argb) {
+    u8 *cov = malloc((size_t)t.w * t.h);
+    path_cov(p, m, cov, (int)t.w, (int)t.h);
+    image_paint(t, cov, argb);
     free(cov);
-    return 0;
 }
 // Stroke = band of half the pen width on each side of the outline: dilate(cov) - erode(cov).
-HLE(p_DrawPath) {
-    GObj *G, *img = gfx_image(ARG(0), &G), *pen = gof(ARG(1)), *p = gof(ARG(2));
-    if (!img || !pen || !p) return 0;
-    int w = (int)img->w, h = (int)img->h;
+static void draw_path(Tgt t, GObj *p, const float m[6], u32 argb, float pen_width) {
+    int w = (int)t.w, h = (int)t.h;
     u8 *cov = malloc((size_t)w * h), *ring = malloc((size_t)w * h);
-    path_cov(p, G->m, cov, w, h);
-    float scale = sqrtf(fabsf(G->m[0] * G->m[3] - G->m[1] * G->m[2]));
-    float r = pen->width * (scale > 0 ? scale : 1) * 0.5f;
+    path_cov(p, m, cov, w, h);
+    float scale = sqrtf(fabsf(m[0] * m[3] - m[1] * m[2]));
+    float r = pen_width * (scale > 0 ? scale : 1) * 0.5f;
     int ri = (int)ceilf(r);
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
@@ -353,26 +362,21 @@ HLE(p_DrawPath) {
             int band = mx - mn;
             ring[y * w + x] = (u8)(band < 0 ? 0 : band > 255 ? 255 : band);
         }
-    image_paint(img, ring, pen->argb);
+    image_paint(t, ring, argb);
     free(cov); free(ring);
-    return 0;
 }
-// DrawImageRectRect(graphics, image, dx, dy, dw, dh, sx, sy, sw, sh, unit, attrs, cb, data): bilinear, source-over
-HLE(p_DrawImageRectRect) {
-    GObj *G, *dst = gfx_image(ARG(0), &G), *src = gof(ARG(1));
-    if (!dst || !src || src->kind != G_IMAGE) return 0;
-    float dx = argf(c, 2), dy = argf(c, 3), dw = argf(c, 4), dh = argf(c, 5), sx = argf(c, 6), sy = argf(c, 7), sw = argf(c, 8), sh = argf(c, 9);
-    // destination rect through the world transform (scale + translate)
-    float x0 = dx * G->m[0] + dy * G->m[2] + G->m[4], y0 = dx * G->m[1] + dy * G->m[3] + G->m[5];
-    float x1 = (dx + dw) * G->m[0] + (dy + dh) * G->m[2] + G->m[4], y1 = (dx + dw) * G->m[1] + (dy + dh) * G->m[3] + G->m[5];
+// bilinear, source-over; the destination rect goes through the world transform (scale + translate)
+static void draw_image(Tgt dst, Tgt src, const float m[6], float dx, float dy, float dw, float dh, float sx, float sy, float sw, float sh) {
+    float x0 = dx * m[0] + dy * m[2] + m[4], y0 = dx * m[1] + dy * m[3] + m[5];
+    float x1 = (dx + dw) * m[0] + (dy + dh) * m[2] + m[4], y1 = (dx + dw) * m[1] + (dy + dh) * m[3] + m[5];
     if (x1 < x0) { float t = x0; x0 = x1; x1 = t; }
     if (y1 < y0) { float t = y0; y0 = y1; y1 = t; }
-    if (x1 - x0 < 1e-3f || y1 - y0 < 1e-3f) return 0;
+    if (x1 - x0 < 1e-3f || y1 - y0 < 1e-3f) return;
     for (int y = (int)floorf(y0); y < (int)ceilf(y1); y++) {
-        if (y < 0 || y >= (int)dst->h) continue;
-        u8 *row = (u8 *)HP(dst->bits + dst->stride * (u32)y);
+        if (y < 0 || y >= (int)dst.h) continue;
+        u8 *row = dst.base + dst.stride * (u32)y;
         for (int x = (int)floorf(x0); x < (int)ceilf(x1); x++) {
-            if (x < 0 || x >= (int)dst->w) continue;
+            if (x < 0 || x >= (int)dst.w) continue;
             float u = sx + ((x + 0.5f - x0) / (x1 - x0)) * sw - 0.5f, v = sy + ((y + 0.5f - y0) / (y1 - y0)) * sh - 0.5f;
             int iu = (int)floorf(u), iv = (int)floorf(v);
             float fu = u - iu, fv = v - iv, acc[4] = {0, 0, 0, 0};
@@ -380,10 +384,10 @@ HLE(p_DrawImageRectRect) {
                 int px = iu + (k & 1), py = iv + (k >> 1);
                 if (px < 0) px = 0;
                 if (py < 0) py = 0;
-                if (px >= (int)src->w) px = (int)src->w - 1;
-                if (py >= (int)src->h) py = (int)src->h - 1;
+                if (px >= (int)src.w) px = (int)src.w - 1;
+                if (py >= (int)src.h) py = (int)src.h - 1;
                 float wgt = ((k & 1) ? fu : 1 - fu) * ((k >> 1) ? fv : 1 - fv);
-                const u8 *p = (const u8 *)HP(src->bits + src->stride * (u32)py + 4 * (u32)px);
+                const u8 *p = src.base + src.stride * (u32)py + 4 * (u32)px;
                 float a = p[3] / 255.f;      // interpolate premultiplied
                 acc[0] += p[0] * a * wgt; acc[1] += p[1] * a * wgt; acc[2] += p[2] * a * wgt; acc[3] += a * wgt;
             }
@@ -392,12 +396,88 @@ HLE(p_DrawImageRectRect) {
             blend(row + 4 * x, argb | 0, 255);
         }
     }
+}
+static void scaled(const float m[6], float k, float o[6]) { for (int i = 0; i < 6; i++) o[i] = m[i] * k; }
+HLE(p_FillPath) {
+    GObj *G, *img = gfx_image(ARG(0), &G), *br = gof(ARG(1)), *p = gof(ARG(2));
+    if (!img || !br || !p) return 0;
+    fill_path(tgt_lo(img), p, G->m, br->argb);
+    if (img->hi) { float m[6]; scaled(G->m, (float)img->hs, m); fill_path(tgt_hi(img), p, m, br->argb); }
+    return 0;
+}
+HLE(p_DrawPath) {
+    GObj *G, *img = gfx_image(ARG(0), &G), *pen = gof(ARG(1)), *p = gof(ARG(2));
+    if (!img || !pen || !p) return 0;
+    draw_path(tgt_lo(img), p, G->m, pen->argb, pen->width);
+    if (img->hi) { float m[6]; scaled(G->m, (float)img->hs, m); draw_path(tgt_hi(img), p, m, pen->argb, pen->width); }
+    return 0;
+}
+// DrawImageRectRect(graphics, image, dx, dy, dw, dh, sx, sy, sw, sh, unit, attrs, cb, data)
+HLE(p_DrawImageRectRect) {
+    GObj *G, *dst = gfx_image(ARG(0), &G), *src = gof(ARG(1));
+    if (!dst || !src || src->kind != G_IMAGE) return 0;
+    float dx = argf(c, 2), dy = argf(c, 3), dw = argf(c, 4), dh = argf(c, 5), sx = argf(c, 6), sy = argf(c, 7), sw = argf(c, 8), sh = argf(c, 9);
+    draw_image(tgt_lo(dst), tgt_lo(src), G->m, dx, dy, dw, dh, sx, sy, sw, sh);
+    if (dst->hi) {
+        float m[6], k = src->hi ? (float)src->hs : 1;
+        scaled(G->m, (float)dst->hs, m);
+        draw_image(tgt_hi(dst), src->hi ? tgt_hi(src) : tgt_lo(src), m, dx, dy, dw, dh, sx * k, sy * k, sw * k, sh * k);
+    }
+    return 0;
+}
+
+// ---- sharp text (4 Dec 2026, the user: "fix the fonts on mobile, looks pixelated still") ---------------------------
+// Every label of the game's UI is a GDI+ picture made here at the game's pixel size, which the game then copies into
+// a texture of its own; on a phone or tablet that texture is shown 1.3 to 3 times larger. So each picture is drawn
+// twice: the game's, and a copy hs times the size (GObj.hi, the same calls with the transform scaled). When the game
+// reads a picture (LockBits) both are remembered; when a texture is uploaded whose pixels are exactly such a picture
+// (d3d9.c upload_level -> text_hi_match), the GPU gets the larger copy instead. The game sees no difference.
+float gpu_sharp(void);
+int text_hi_scale(void) {
+    static int off = -1;
+    if (off < 0) { const char *e = getenv("CK_TEXTHI"); off = e && *e == '0'; }
+    return off ? 1 : gpu_sharp() > 1.6f ? 3 : 2;      // tablets and sharp phones 3x, else 2x
+}
+typedef struct { u32 serial, w, h; int hs; u8 *ref, *hi; } HiPic;
+#define NHIPIC 96
+static HiPic g_hipic[NHIPIC];
+static u32 g_hipic_next;
+static void hipic_keep(GObj *b) {
+    if (!b->hi) return;
+    HiPic *e = 0;
+    for (int i = 0; i < NHIPIC; i++) if (g_hipic[i].serial == b->serial) { e = &g_hipic[i]; break; }
+    if (!e) {
+        e = &g_hipic[g_hipic_next++ % NHIPIC];
+        free(e->ref); free(e->hi);
+        e->serial = b->serial; e->w = b->w; e->h = b->h; e->hs = b->hs;
+        e->ref = malloc((size_t)b->w * b->h * 4);
+        e->hi = malloc((size_t)b->w * b->hs * b->h * b->hs * 4);
+    }
+    for (u32 y = 0; y < b->h; y++) memcpy(e->ref + (size_t)y * b->w * 4, HP(b->bits + b->stride * y), (size_t)b->w * 4);
+    memcpy(e->hi, b->hi, (size_t)b->w * b->hs * b->h * b->hs * 4);
+}
+// px: a texture level's A8R8G8B8 rows. A remembered picture that fills its top-left corner exactly -> its scale, the
+// larger copy (BGRA, *bw x hs wide) and the picture's size; 0 = not one of ours.
+int text_hi_match(const u8 *px, u32 pitch, u32 w, u32 h, const u8 **hi, u32 *bw, u32 *bh) {
+    for (u32 n = 0; n < NHIPIC; n++) {
+        const HiPic *e = &g_hipic[(g_hipic_next + NHIPIC - 1 - n) % NHIPIC];      // newest first
+        if (!e->ref || e->w > w || e->h > h) continue;
+        u32 y = 0;
+        for (; y < e->h; y++) if (memcmp(px + (size_t)y * pitch, e->ref + (size_t)y * e->w * 4, (size_t)e->w * 4)) break;
+        if (y < e->h) continue;
+        int any = 0;
+        for (size_t k = 3; k < (size_t)e->w * e->h * 4 && !any; k += 4) any = e->ref[k] != 0;
+        if (!any) continue;                                                       // an empty picture matches anything empty
+        *hi = e->hi; *bw = e->w; *bh = e->h;
+        return e->hs;
+    }
     return 0;
 }
 HLE(p_BitmapLockBits) {
     GObj *b = gof(ARG(0));
     u32 d = ARG(4);
     if (!b) return 2;
+    hipic_keep(b);
     u32 x = 0, y = 0, w = b->w, h = b->h;
     if (ARG(1)) { x = M32(ARG(1)); y = M32(ARG(1) + 4); w = M32(ARG(1) + 8); h = M32(ARG(1) + 12); }
     M32(d) = w; M32(d + 4) = h; M32(d + 8) = b->stride; M32(d + 12) = ARG(3); M32(d + 16) = b->bits + y * b->stride + x * 4; M32(d + 20) = 0;

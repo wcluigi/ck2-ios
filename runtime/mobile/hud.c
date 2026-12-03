@@ -426,6 +426,16 @@ void hud_draw(GVert *v, u32 n, const void *tex, HudXf *xf) {
     menu_xf(xf, k);
     for (u32 i = 0; i < n; i++) { v[i].pos[0] = 640 + (v[i].pos[0] - 640) * k; v[i].pos[1] = 360 + (v[i].pos[1] - 360) * k; }
 }
+// The held item's picture for the ITEM touch button (touch_ui.c): what the game draws inside its first item slot
+// (RacingGUIHigh: slot frame 70x70 at 25,20, the item 56x56 at 32,27 -- measured from a race frame's 2D draws).
+static const void *g_item_tex;
+static float g_item_uv[4];
+static u32 g_item_frame;
+int hud_item_icon(const void **tex, float uv[4]) {
+    if (!g_item_tex || g_item_frame + 1 < g_frame_no) return 0;
+    *tex = g_item_tex; memcpy(uv, g_item_uv, sizeof g_item_uv);
+    return 1;
+}
 static void hud_draw0(GVert *v, u32 n, const void *tex, HudXf *xf) {
     xf->on = 0;
     if (!n) return;
@@ -441,6 +451,14 @@ static void hud_draw0(GVert *v, u32 n, const void *tex, HudXf *xf) {
     }
     float cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, best = 1e30f;
     float w = x1 - x0, h = y1 - y0;
+    if (tex && n == 4 && x0 >= 24 && x1 <= 96 && y0 >= 19 && y1 <= 91 && w >= 40 && w <= 64 && h >= 40 && h <= 64 && hud_race_recent(2000)) {
+        float u0 = v[0].uv[0][0], u1 = u0, v0 = v[0].uv[0][1], v1 = v0;
+        for (u32 i = 1; i < n; i++) {
+            float a = v[i].uv[0][0], b = v[i].uv[0][1];
+            if (a < u0) u0 = a; if (a > u1) u1 = a; if (b < v0) v0 = b; if (b > v1) v1 = b;
+        }
+        g_item_tex = tex; g_item_uv[0] = u0; g_item_uv[1] = v0; g_item_uv[2] = u1; g_item_uv[3] = v1; g_item_frame = g_frame_no;
+    }
     // Race results board (RacingGUIHigh RankAnimFrame, RankKuang.png 751x352 at 264,99; the user: centred, 20 %
     // bigger). Found by its size each frame (it slides in), then it and everything drawn inside it (rows, names,
     // the logo poking out) move together. The board is drawn before its contents.

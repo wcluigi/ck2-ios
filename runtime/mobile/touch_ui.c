@@ -14,6 +14,7 @@ void open_chat(void);
 int user32_cursor_hidden(void);
 int hud_touch_button(const char *name, float *cx, float *cy, float *r);
 float hud_touch_opacity(void);
+int hud_item_icon(const void **tex, float uv[4]);
 
 // icon: 0 the label in game-style italics, 1 left 2 right 3 up 4 down (arrows), 5 pause bars, 6 speech bubble, 7 swap arrows
 typedef struct { const char *label; int vk; float fx, fy, fr; int icon; u32 top, bot; } Btn;   // top / bot: body gradient
@@ -22,9 +23,9 @@ static const Btn g_btn[] = {
     {0, 0x25, 1.35f, 1.35f, 1.0f, 1, 0x2f6fd8, 0x0b2468},        // steer left
     {0, 0x27, 3.75f, 1.35f, 1.0f, 2, 0x2f6fd8, 0x0b2468},        // steer right
     {0, 0x26, -1.35f, 1.35f, 1.0f, 3, 0x3ccf52, 0x0c5a1c},       // throttle
-    {0, 0x28, -3.6f, 1.15f, 0.75f, 4, 0xe2443f, 0x6a0c10},       // reverse / brake
+    {0, 0x28, -3.6f, 1.35f, 1.0f, 4, 0xe2443f, 0x6a0c10},        // reverse / brake: the gas pedal's size (the user, 4 Dec 2026)
     {"DRIFT", 0x10, -1.35f, 3.65f, 0.9f, 0, 0xffa51f, 0x8a4200},
-    {"ITEM", 0x11, -3.55f, 3.2f, 0.8f, 0, 0x9a5cf0, 0x3a1470},
+    {"ITEM", 0x11, -3.55f, 3.45f, 0.8f, 0, 0x9a5cf0, 0x3a1470},
     {0, 0x20, -5.55f, 1.15f, 0.6f, 7, 0x27b8cf, 0x0a4656},       // switch item
     {0, 0x1b, 7.94f, 8.93f, 0.45f, 5, 0x2f6fd8, 0x0b2468},       // Escape: the in-race menu (top centre)
     {0, -1, 9.0f, 8.93f, 0.45f, 6, 0x2f6fd8, 0x0b2468},          // chat: Enter + the phone keyboard (art reused by hud.c: keep at 8)
@@ -240,6 +241,43 @@ static float icon_sd(int icon, float x, float y) {
         float b = fminf(box_sd(x, y2, -0.1f, -0.1f, 0.58f, 0.1f), poly_sd(h2, 3, x, y2));
         return fminf(a, b) - 0.03f;
     }
+    case 8: {                                       // drift: a turning arrow over two skid marks
+        float cy = y - 0.05f, d = sqrtf(x * x + cy * cy);
+        float arc = fmaxf(fabsf(d - 0.5f) - 0.1f, cy - 0.12f);            // the upper part of a ring
+        const float h[] = {0.2f, 0.06f, 0.8f, 0.06f, 0.5f, 0.5f};         // its head, pointing down on the right
+        float sk = fminf(box_sd(x, y, -0.72f, 0.36f, -0.44f, 0.5f), box_sd(x, y, -0.32f, 0.36f, -0.04f, 0.5f));
+        return fminf(fminf(arc, poly_sd(h, 3, x, y)), sk) - 0.03f;
+    }
+    case 9: {                                       // item, none held: a star
+        float p[20];
+        for (int k = 0; k < 10; k++) {
+            float a = 3.14159265f * k / 5 - 1.5707963f, r = k & 1 ? 0.3f : 0.7f;
+            p[2 * k] = r * cosf(a); p[2 * k + 1] = r * sinf(a) + 0.04f;
+        }
+        return poly_sd(p, 10, x, y) - 0.03f;
+    }
+    case 11: {                                      // gas: the accelerator pedal, three grip slots, on its hinge bar
+        const float b[] = {-0.27f, -0.66f, 0.27f, -0.66f, 0.4f, 0.5f, -0.4f, 0.5f};
+        float body = poly_sd(b, 4, x, y) - 0.08f, slots = 1e9f;
+        for (int k = 0; k < 3; k++) { float yy = -0.4f + 0.3f * k, hw = 0.17f + 0.04f * k; slots = fminf(slots, box_sd(x, y, -hw, yy - 0.055f, hw, yy + 0.055f)); }
+        return fminf(fmaxf(body, -slots), box_sd(x, y, -0.5f, 0.68f, 0.5f, 0.78f) - 0.04f);
+    }
+    case 12: {                                      // reverse: an arrow that goes up, over and back down
+        float cy = y + 0.12f, d = sqrtf(x * x + cy * cy);
+        float arc = fmaxf(fabsf(d - 0.38f) - 0.11f, cy);                  // the turn, upper half of a ring
+        float up = box_sd(x, y, 0.27f, -0.12f, 0.49f, 0.62f), down = box_sd(x, y, -0.49f, -0.12f, -0.27f, 0.2f);
+        const float h[] = {-0.8f, 0.14f, 0.04f, 0.14f, -0.38f, 0.7f};
+        return fminf(fminf(arc, fminf(up, down)), poly_sd(h, 3, x, y)) - 0.03f;
+    }
+    case 10: {                                      // auto gas: two chevrons going up
+        float d = 1e9f;
+        for (int k = 0; k < 2; k++) {
+            float yy = y - 0.42f * k + 0.1f;
+            const float c[] = {0, -0.5f, 0.52f, 0.0f, 0.52f, 0.26f, 0, -0.22f, -0.52f, 0.26f, -0.52f, 0.0f};
+            d = fminf(d, poly_sd(c, 6, x, yy));
+        }
+        return d - 0.03f;
+    }
     }
     return 1e9f;
 }
@@ -275,72 +313,93 @@ static GpuTex *own_art(int i) {
     fclose(f);
     return t;
 }
-static GpuTex *button_art(int i) {
-    if (g_art[i]) return g_art[i];
-    if ((g_art[i] = own_art(i))) return g_art[i];
-    const Btn *b = &g_btn[i];
-    const float c0 = ART / 2.0f, R = c0 - 1, rb = R * 0.86f, u = rb * 0.62f;
-    u8 *cov = 0, *dil = 0;
-    float ty0 = c0, ty1 = c0;
-    if (b->label) {                                  // italic bold label + a dilated copy for its outline
-        u16 s[16];
-        int n = 0;
-        while (b->label[n] && n < 15) { s[n] = (u8)b->label[n]; n++; }
-        const float m[6] = {1, 0, -0.2f, 1, 0, 0};   // lean like the game's race text (LAPS, 1ST)
-        float em = R * 0.5f, bb[4];
-        text_bounds(s, n, em, 1, 0, 0, m, bb);
-        if (bb[2] - bb[0] > R * 1.12f) { em *= R * 1.12f / (bb[2] - bb[0]); text_bounds(s, n, em, 1, 0, 0, m, bb); }
-        cov = calloc(ART * ART, 1); dil = calloc(ART * ART, 1);
-        float ox = c0 - (bb[0] + bb[2]) / 2, oy = c0 - (bb[1] + bb[3]) / 2;
-        text_coverage(cov, ART, ART, s, n, em, 1, ox, oy, m);
-        ty0 = bb[1] + oy; ty1 = bb[3] + oy;
-        const int o = 4;
-        for (int y = 0; y < ART; y++)
-            for (int x = 0; x < ART; x++) {
-                int mx = 0;
-                for (int dy = -o; dy <= o; dy++)
-                    for (int dx = -o; dx <= o; dx++) {
-                        int xx = x + dx, yy = y + dy;
-                        if (dx * dx + dy * dy <= o * o + 1 && xx >= 0 && yy >= 0 && xx < ART && yy < ART && cov[yy * ART + xx] > mx) mx = cov[yy * ART + xx];
-                    }
-                dil[y * ART + x] = (u8)mx;
-            }
+// The race buttons in Crazy Kart's own look (4 Dec 2026, the user: a phone racing game's controls as the model; "use
+// icons on controls not words anymore, and not always circular"; then "still looks cheap, make it consistent with
+// the colors of crazy kart"): the game's menu button -- a chrome edge, a black body with the lighter glossy top half,
+// a red line of light along the bottom -- and, pressed, the game's red selected button. White symbols, no words.
+// The ITEM button has the gold edge of the game's item frame. Shapes: the two steering buttons are the halves of one
+// pill, pedals / pause / chat / auto gas are rounded squares, drift / item / switch are round. Touches still go by
+// the circle (hit). Painted at PART pixels (the sharp back buffer shows them at up to 3x). blank = the ITEM body
+// with no symbol: the held item's own picture goes on it (tui_draw).
+#define PART 256
+enum { S_ROUND, S_SQUARE, S_PILL_L, S_PILL_R };
+static const u8 g_shape[] = {S_PILL_L, S_PILL_R, S_SQUARE, S_SQUARE, S_ROUND, S_ROUND, S_ROUND, S_SQUARE, S_SQUARE, S_SQUARE};
+static const u8 g_symbol[] = {1, 2, 11, 12, 8, 9, 7, 5, 6, 10};
+// the body's edge as a signed distance, the button's radius = 1
+// Taller than wide (the user: "more height to button"): steering and the pedals. The picture is drawn that much
+// higher than its radius; touches still go by the circle.
+static const float g_tall[] = {1.3f, 1.3f, 1.15f, 1.15f, 1, 1, 1, 1, 1, 1};
+static float shape_sd(int shape, float x, float y, float asp) {
+    if (shape == S_ROUND) return sqrtf(x * x + y * y) - 0.97f;
+    float hx = 0.86f, hy = 0.86f * asp + 0.11f * (asp - 1), r = 0.3f;
+    if (shape == S_PILL_L || shape == S_PILL_R) {
+        hx = 0.97f; hy = 0.97f * asp;
+        r = (shape == S_PILL_L) == (x < 0) ? 0.66f : 0.14f;        // the outer end round, the inner one nearly square
     }
-    u32 *px = malloc(ART * ART * 4);
-    for (int y = 0; y < ART; y++)
-        for (int x = 0; x < ART; x++) {
-            float dx = x + 0.5f - c0, dy = y + 0.5f - c0, d = sqrtf(dx * dx + dy * dy);
+    float qx = fabsf(x) - (hx - r), qy = fabsf(y) - (hy - r);
+    float ox = qx > 0 ? qx : 0, oy = qy > 0 ? qy : 0, in = qx > qy ? qx : qy;
+    return (in < 0 ? in : 0) + sqrtf(ox * ox + oy * oy) - r;
+}
+static GpuTex *g_item_blank[2], *g_art_on[NB];
+static GpuTex *paint_art(int i, int blank, int on) {
+    const float c0 = PART / 2.0f, R = c0 - 2, e1 = R * 0.075f, e2 = e1 + R * 0.022f, u = R * 0.54f;
+    int sym_id = g_symbol[i], shape = g_shape[i], gold = i == B_ITEM;
+    float sx = shape == S_PILL_L ? -0.08f : shape == S_PILL_R ? 0.08f : 0;      // the arrows sit a little to the round end
+    float asp = g_tall[i];                                                      // the picture is shown asp times higher
+    u32 *px = malloc(PART * PART * 4);
+    for (int y = 0; y < PART; y++)
+        for (int x = 0; x < PART; x++) {
+            float dx = x + 0.5f - c0, dy = (y + 0.5f - c0) * asp;               // in the button's own (square) pixels
+            float m = -shape_sd(shape, dx / R, dy / R, asp) * R;                // > 0 inside, pixels from the edge
+            float ty = (dy + R * asp) / (2 * R * asp);                          // 0 top .. 1 bottom
             float acc[4] = {0, 0, 0, 0};
-            over(acc, lerp_rgb(0xf4f7fc, 0x58627a, (dy + R) / (2 * R)), clampf(R - d + 0.5f, 0, 1));          // chrome ring
-            float body = clampf(rb - d + 0.5f, 0, 1);
-            u32 col = lerp_rgb(b->top, b->bot, (dy + rb) / (2 * rb));
-            col = lerp_rgb(col, 0x000000, 0.4f * clampf((d - rb * 0.72f) / (rb * 0.28f), 0, 1));            // rim shade
-            over(acc, col, body);
-            float gx = dx / (rb * 0.74f), gy = (dy + rb * 0.46f) / (rb * 0.42f), q = gx * gx + gy * gy;    // gloss
-            over(acc, 0xffffff, body * clampf((1 - q) * 6, 0, 1) * 0.42f * clampf(1 - (dy + rb * 0.88f) / (rb * 0.84f), 0, 1));
-            if (b->label) {
-                int k = y * ART + x;
-                over(acc, 0x0a1022, dil[k] / 255.0f * 0.9f);
-                over(acc, lerp_rgb(0xffffff, 0xffd23c, (y - ty0) / (ty1 - ty0 + 1)), cov[k] / 255.0f);
-            } else {
-                float sd = icon_sd(b->icon, dx / u, dy / u) * u;
-                over(acc, 0x0a1022, clampf(u * 0.11f - sd + 0.5f, 0, 1) * 0.9f);
-                over(acc, lerp_rgb(0xffffff, 0xd6e0f0, (dy + u) / (2 * u)), clampf(-sd + 0.5f, 0, 1));
+            over(acc, 0x000000, clampf(m + 1.5f, 0, 1) * 0.55f);                // a dark line around the whole button
+            // the edge: chrome (light above, dark below) or the item frame's gold
+            u32 edge = gold ? lerp_rgb(0xffe889, 0xa86400, ty) : lerp_rgb(0xf4f6fa, 0x4d525e, ty);
+            over(acc, edge, clampf(m + 0.5f, 0, 1));
+            over(acc, 0x050506, clampf(m - e1 + 0.5f, 0, 1));                   // the thin black line inside it
+            // the body: the lighter glossy top half over black; pressed = the game's red selected button
+            float in = clampf(m - e2 + 0.5f, 0, 1);
+            float split = -R * asp * 0.08f + R * 0.1f * (dx / R) * (dx / R);    // the gloss line, a shallow curve
+            float top = clampf(split - dy + 0.5f, 0, 1);
+            u32 up = on ? lerp_rgb(0xff5a4e, 0xd81a22, clampf(ty * 2, 0, 1)) : lerp_rgb(0x6a6d76, 0x2b2d33, clampf(ty * 2, 0, 1));
+            u32 lo = on ? lerp_rgb(0x8a0a10, 0xc4161e, clampf(ty * 2 - 1, 0, 1)) : lerp_rgb(0x050506, 0x17181c, clampf(ty * 2 - 1, 0, 1));
+            over(acc, lo, in);
+            over(acc, up, in * top);
+            // red light along the bottom, inside the edge (the menu buttons' underline); brighter when pressed
+            float low = clampf((dy - R * asp * 0.25f) / (R * asp * 0.6f), 0, 1), near = clampf(1 - (m - e2) / (R * 0.16f), 0, 1);
+            over(acc, on ? 0xff9a8a : 0xd0161e, in * low * near * near * (on ? 0.55f : 0.7f));
+            if (!blank) {                                                       // the symbol: white, a black outline
+                float ix = dx / u - sx / 0.54f, iy = dy / u, sd = icon_sd(sym_id, ix, iy) * u;
+                over(acc, 0x000000, clampf(R * 0.035f - sd + 0.5f, 0, 1) * 0.85f);
+                over(acc, lerp_rgb(0xffffff, 0xc9ced8, clampf((dy + u * 0.7f) / (u * 1.4f), 0, 1)), clampf(-sd + 0.5f, 0, 1));
             }
             u32 a = (u32)(acc[3] * 255 + 0.5f), rgb = 0;
             if (acc[3] > 0)
                 for (int k = 0; k < 3; k++) rgb |= (u32)clampf(acc[k] / acc[3] * 255 + 0.5f, 0, 255) << (8 * k);     // RGBA8, red low
-            px[y * ART + x] = a << 24 | rgb;
+            px[y * PART + x] = a << 24 | rgb;
         }
-    GTexDesc td = {ART, ART, 1, 0, 0, 21};
-    g_art[i] = gpu_tex_create(&td);
-    gpu_tex_upload(g_art[i], 0, 0, 0, ART, ART, px, ART);
-    free(px); free(cov); free(dil);
-    return g_art[i];
+    GTexDesc td = {PART, PART, 1, 0, 0, 21};
+    GpuTex *t = gpu_tex_create(&td);
+    gpu_tex_upload(t, 0, 0, 0, PART, PART, px, PART);
+    free(px);
+    return t;
+}
+static int g_own[NB];                    // the player's own picture is on this button (no pressed picture then)
+static GpuTex *button_art(int i) {
+    if (g_art[i]) return g_art[i];
+    if ((g_art[i] = own_art(i))) { g_own[i] = 1; return g_art[i]; }
+    return g_art[i] = paint_art(i, 0, 0);
+}
+static GpuTex *button_art_on(int i) {
+    button_art(i);
+    if (g_own[i]) return g_art[i];
+    if (!g_art_on[i]) g_art_on[i] = paint_art(i, 0, 1);
+    return g_art_on[i];
 }
 // one button picture (hud.c: the lobby / room chat button); on = pressed look
 void tui_draw_art(int i, float cx, float cy, float r, int on) {
-    GpuTex *t = button_art(i);
+    GpuTex *t = on ? button_art_on(i) : button_art(i);
     if (on) r *= 0.92f;
     u32 c = on ? 0xffffffffu : 0xffdedede;
     vert(cx - r, cy - r, c, 0, 0); vert(cx + r, cy - r, c, 1, 0); vert(cx + r, cy + r, c, 1, 1);
@@ -367,13 +426,45 @@ void tui_draw(void) {
         if (!shown_btn(i)) continue;
         float cx, cy, r;
         geom(i, &cx, &cy, &r);
-        GpuTex *t = button_art(i);
-        if (g_down[i]) r *= 0.92f;                   // pressed: a little smaller, brighter, more solid
-        u32 c = (u32)(a * (g_down[i] ? 255 : 225)) << 24 | (g_down[i] ? 0xffffffu : 0xdedede);
+        GpuTex *t = g_down[i] ? button_art_on(i) : button_art(i);
+        // Press animation (4 Dec 2026, the user): the button dips quickly when pressed and springs back with a small
+        // overshoot when let go; a ring of its own shape spreads out and fades from every press.
+        static u32 t_down[NB], t_up[NB];
+        static u8 was[NB];
+        u32 now = ms_now();
+        if ((u8)g_down[i] != was[i]) { if (g_down[i]) t_down[i] = now; else t_up[i] = now; was[i] = (u8)g_down[i]; }
+        float asp = g_own[i] ? 1 : g_tall[i];
+        if (t_down[i] && now - t_down[i] < 320) {
+            float q = (now - t_down[i]) / 320.f, rr = r * (1 + 0.5f * q), ry = rr * asp;
+            u32 rc = (u32)(a * 150 * (1 - q) * (1 - q)) << 24 | 0xffffffu;
+            vert(cx - rr, cy - ry, rc, 0, 0); vert(cx + rr, cy - ry, rc, 1, 0); vert(cx + rr, cy + ry, rc, 1, 1);
+            vert(cx - rr, cy - ry, rc, 0, 0); vert(cx + rr, cy + ry, rc, 1, 1); vert(cx - rr, cy + ry, rc, 0, 1);
+            flush_verts(t);
+        }
+        if (g_down[i]) { float q = clampf((now - t_down[i]) / 80.f, 0, 1); r *= 1 - 0.1f * (1 - (1 - q) * (1 - q)); }
+        else if (t_up[i] && now - t_up[i] < 240) { float q = (now - t_up[i]) / 240.f; r *= 1 - 0.1f * (1 - q) * (1 - q) + 0.07f * sinf(3.14159265f * q); }
+        u32 c = (u32)(a * (g_down[i] ? 255 : 235)) << 24 | 0xffffffu;
         if (i == B_AUTOGAS)                          // Mobile switch: lit = on, dark = off
             c = g_autogas ? ((u32)(a * 255) << 24 | 0xffffffu) : ((u32)(a * 170) << 24 | 0x555555u);
-        vert(cx - r, cy - r, c, 0, 0); vert(cx + r, cy - r, c, 1, 0); vert(cx + r, cy + r, c, 1, 1);
-        vert(cx - r, cy - r, c, 0, 0); vert(cx + r, cy + r, c, 1, 1); vert(cx - r, cy + r, c, 0, 1);
+        // ITEM shows what it fires: the picture the game draws in its first item slot (hud.c hud_item_icon), so it
+        // changes when the slots are switched; with no item held the button keeps its label
+        const void *itex = 0;
+        float iuv[4];
+        if (i == B_ITEM && hud_item_icon(&itex, iuv)) {
+            int on = g_down[i] != 0;
+            if (!g_item_blank[on]) g_item_blank[on] = paint_art(i, 1, on);
+            if (!g_own[i]) t = g_item_blank[on];
+        } else itex = 0;
+        float ry = r * asp;
+        vert(cx - r, cy - ry, c, 0, 0); vert(cx + r, cy - ry, c, 1, 0); vert(cx + r, cy + ry, c, 1, 1);
+        vert(cx - r, cy - ry, c, 0, 0); vert(cx + r, cy + ry, c, 1, 1); vert(cx - r, cy + ry, c, 0, 1);
         flush_verts(t);
+        if (itex) {
+            float q = r * 0.62f;
+            u32 ic = (u32)(a * 255) << 24 | 0xffffffu;
+            vert(cx - q, cy - q, ic, iuv[0], iuv[1]); vert(cx + q, cy - q, ic, iuv[2], iuv[1]); vert(cx + q, cy + q, ic, iuv[2], iuv[3]);
+            vert(cx - q, cy - q, ic, iuv[0], iuv[1]); vert(cx + q, cy + q, ic, iuv[2], iuv[3]); vert(cx - q, cy + q, ic, iuv[0], iuv[3]);
+            flush_verts((GpuTex *)itex);
+        }
     }
 }
