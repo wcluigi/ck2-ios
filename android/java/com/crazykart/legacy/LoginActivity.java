@@ -96,6 +96,8 @@ public class LoginActivity extends Activity {
     int srv;                                          // the picked server
     String sessionKey = ""; int sessionSrv = -1;      // signed in without "Remember": this run only
     int base = 0xFF1A4FD6, accent = 0xFF8FD3F2;       // the racer's site profile theme (accent, band)
+    float uiScale = 1;                                // the main screen is drawn this much larger (tablets)
+    LinearLayout codeRow; EditText code;              // the website authenticator's 6-digit code (shown when the server asks)
 
     @Override
     protected void onCreate(Bundle b) {
@@ -109,7 +111,15 @@ public class LoginActivity extends Activity {
         int[] th = themeColours(prefs.getString("theme", "sky"));
         base = th[0]; accent = th[1];
         root = new FrameLayout(this);
-        root.addView(mainScreen(), new FrameLayout.LayoutParams(-1, -1));
+        // Tablets (4 Dec 2026, the user: "fix the launcher on tablet, UI looks out of place"): the screen was laid out
+        // edge to edge, so on a tablet the left column sat in the corner and the card stretched across the rest. It
+        // now keeps its phone proportions -- at most 900 dp wide, in the middle -- and is enlarged to suit the screen.
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        float wpx = Math.max(dm.widthPixels, dm.heightPixels), hpx = Math.min(dm.widthPixels, dm.heightPixels);
+        uiScale = Math.max(1f, Math.min(1.7f, Math.min(wpx / dm.density / 900f, hpx / dm.density / 440f)));
+        View main = mainScreen();
+        main.setScaleX(uiScale); main.setScaleY(uiScale);
+        root.addView(main, new FrameLayout.LayoutParams(Math.min(Math.round(wpx / uiScale), dp(900)), Math.round(hpx / uiScale), Gravity.CENTER));
         setContentView(root);
         showSignedIn();
         if (!prefs.contains("lang")) showLanguage();
@@ -345,6 +355,17 @@ public class LoginActivity extends Activity {
         c2p.leftMargin = dp(10);
         grid.addView(c2, c2p);
         in.addView(grid);
+        // The website authenticator (ck2server player_totp.py, as the PC launcher's sign-in): hidden until the server
+        // answers 40 "code needed" (4 Dec 2026, the user: "there is no field to enter code from authenticator on mobile")
+        codeRow = vbox();
+        codeRow.addView(fieldLabel(t("Authenticator code", "身份验证码")));
+        code = field(false);
+        code.setInputType(InputType.TYPE_CLASS_NUMBER);
+        code.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(6)});
+        code.setHint("000000"); code.setHintTextColor(0x55FFFFFF);
+        codeRow.addView(code, new LinearLayout.LayoutParams(-1, dp(44)));
+        codeRow.setVisibility(View.GONE);
+        in.addView(codeRow, lp(-1, -2, 0, dp(8), 0, 0));
         remember = check(t("Remember this device", "在此设备上记住我"), t(" (30 days)", "（30天）"));
         remember.setChecked(prefs.getBoolean("remember", true));
         in.addView(remember, lp(-2, dp(36), 0, dp(10), 0, 0));
@@ -476,13 +497,16 @@ public class LoginActivity extends Activity {
         }
         pw.setBackgroundDrawable(new ColorDrawable(0));
         pw.setOutsideTouchable(true);
-        list.measure(View.MeasureSpec.makeMeasureSpec(serverPill.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
-        pw.showAsDropDown(serverPill, 0, -(serverPill.getHeight() + list.getMeasuredHeight() + dp(8)));
+        int pillW = Math.round(serverPill.getWidth() * uiScale), pillH = Math.round(serverPill.getHeight() * uiScale);   // as shown
+        pw.setWidth(pillW);
+        list.measure(View.MeasureSpec.makeMeasureSpec(pillW, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
+        pw.showAsDropDown(serverPill, 0, -(pillH + list.getMeasuredHeight() + dp(8)));
     }
 
     void signIn() {
         final String account = user.getText().toString().trim().toLowerCase(Locale.ROOT);   // login names are lowercase only
         final String password = pass.getText().toString();
+        final String otp = codeRow.getVisibility() == View.VISIBLE ? code.getText().toString().trim() : "";
         user.setBackground(fieldBg(account.isEmpty()));
         pass.setBackground(fieldBg(password.isEmpty()));
         if (account.isEmpty() || password.isEmpty()) { formErr(t("Enter your username and password.", "请输入账号和密码。")); return; }
@@ -494,9 +518,19 @@ public class LoginActivity extends Activity {
         new Thread(new Runnable() { public void run() {
             String err;
             try {
-                Reply r = request(HOSTS[s], account, password, 0x6f01);
+                Reply r = request(HOSTS[s], account, password, 0x6f01, otp);
+                if (r.result == 40 || r.result == 41) {                    // the authenticator is on: ask for (another) code
+                    final String m = r.result == 40 ? t("Enter the 6-digit code from your authenticator app.", "请输入身份验证器中的 6 位验证码。")
+                                                    : t("That code isn't right. Check your authenticator app and try again.", "验证码不正确，请查看身份验证器后重试。");
+                    runOnUiThread(new Runnable() { public void run() {
+                        signInBtn.setEnabled(true); signInBtn.setText(t("Sign in", "登录"));
+                        codeRow.setVisibility(View.VISIBLE); code.setText(""); code.requestFocus();
+                        formErr(m);
+                    } });
+                    return;
+                }
                 if (r.error == null) {
-                    Reply p = request(HOSTS[s], account, r.key, 0x6f03);     // only for the racer's nickname (the card's name)
+                    Reply p = request(HOSTS[s], account, r.key, 0x6f03, "");     // only for the racer's nickname (the card's name)
                     final String key = r.key, nick = p.error == null ? p.nickname : "";
                     runOnUiThread(new Runnable() { public void run() {
                         SharedPreferences.Editor ed = prefs.edit().putString("user", account).putInt("server", s).putBoolean("remember", rem);
@@ -504,6 +538,7 @@ public class LoginActivity extends Activity {
                         if (rem) ed.putString("key", key).putInt("keyServer", s); else { ed.remove("key"); sessionKey = key; sessionSrv = s; }
                         ed.apply();
                         pass.setText("");
+                        code.setText(""); codeRow.setVisibility(View.GONE);
                         signInBtn.setEnabled(true);
                         signInBtn.setText(t("Sign in", "登录"));
                         skinFor = null;
@@ -1557,7 +1592,7 @@ public class LoginActivity extends Activity {
                 say(t("Loading the shop...", "正在加载商城..."), -1);               // the dashboard's shop (hidden karts, prices): ShopSync
                 Log.i("ck2", "shop: " + ShopSync.apply(new File(getExternalFilesDir(null), "game"), getFilesDir(), API[srv]));
                 say(t("Signing in to ", "正在登录") + (zh ? NAMES_ZH[srv] : NAMES[srv]) + "...", -1);
-                Reply p = request(HOSTS[srv], account, key, 0x6f03);    // fresh one-time pass, like the launcher's Play
+                Reply p = request(HOSTS[srv], account, key, 0x6f03, "");    // fresh one-time pass, like the launcher's Play
                 if (p.error != null) { fail(p.error, p.result != 0); return; }
                 SharedPreferences.Editor ed = prefs.edit().putInt("server", srv);
                 if (!p.nickname.isEmpty()) ed.putString("nick", p.nickname);   // the account card's name
@@ -1844,13 +1879,14 @@ public class LoginActivity extends Activity {
         return "android-" + (id == null ? "unknown" : id) + "|";
     }
 
-    Reply request(String host, String account, String secret, int op) throws Exception {
+    Reply request(String host, String account, String secret, int op, String otp) throws Exception {
         ByteArrayOutputStream body = new ByteArrayOutputStream();
         body.write(op & 0xff); body.write(op >> 8);
         body.write(new byte[9]);
         body.write(account.getBytes(StandardCharsets.UTF_8)); body.write(0);
         body.write(secret.getBytes(StandardCharsets.ISO_8859_1)); body.write(0);
         body.write(hwid().getBytes(StandardCharsets.ISO_8859_1)); body.write(0);
+        if (op == 0x6f01) { body.write(otp.getBytes(StandardCharsets.ISO_8859_1)); body.write(0); }     // the authenticator code, '' until asked
         byte[] plain = body.toByteArray();
         byte[] frame = new byte[2 + plain.length];
         frame[0] = (byte) (frame.length & 0xff); frame[1] = (byte) (frame.length >> 8);

@@ -824,13 +824,18 @@ static int read_full(int fd, unsigned char *b, int n) {
     return 1;
 }
 // op 0x6F01 account + password -> 30-day launcher key; 0x6F03 account + key -> one-time game pass. nil + *err on failure.
-static NSDictionary *wire_request(NSString *host, NSString *account, NSString *secret, int op, NSString **err) {
+// code: the website authenticator's 6-digit code for 0x6F01 ('' until the server asks: result 40 = code needed, 41 =
+// wrong code -- ck2server player_totp.py); *res gets the server's result code (-1 = no answer)
+static NSDictionary *wire_request(NSString *host, NSString *account, NSString *secret, int op, NSString *code, int *res_out, NSString **err) {
+    if (res_out) *res_out = -1;
     NSMutableData *body = [NSMutableData data];
     unsigned char hdr[11] = {(unsigned char)(op & 0xff), (unsigned char)(op >> 8)};
     [body appendBytes:hdr length:11];
     NSString *hw = [NSString stringWithFormat:@"ios-%@|", UIDevice.currentDevice.identifierForVendor.UUIDString ?: @"unknown"];
-    for (NSString *s in @[account, secret, hw]) {
-        NSData *d = s == account ? [s dataUsingEncoding:NSUTF8StringEncoding] : [s dataUsingEncoding:NSISOLatin1StringEncoding];
+    NSArray *parts = op == 0x6f01 ? @[account, secret, hw, code ?: @""] : @[account, secret, hw];
+    for (NSUInteger i = 0; i < parts.count; i++) {
+        NSString *s = parts[i];
+        NSData *d = i == 0 ? [s dataUsingEncoding:NSUTF8StringEncoding] : [s dataUsingEncoding:NSISOLatin1StringEncoding];
         [body appendData:d ?: [NSData data]];
         unsigned char z = 0; [body appendBytes:&z length:1];
     }
@@ -861,6 +866,7 @@ static NSDictionary *wire_request(NSString *host, NSString *account, NSString *s
                 int m = len - 2;
                 for (int i = 0; i < m; i++) p[i] = DEC[p[i]];
                 int rop = p[0] | (p[1] << 8), res = p[2] | (p[3] << 8);
+                if (res_out && rop == 0x6f02) *res_out = res;
                 if (rop != 0x6f02) *err = @"Unexpected answer from the game server.";
                 else if (res != 0) *err = res == 2 ? @"Wrong account or password." : res == 3 ? @"Enter your account and password."
                     : res == 12 ? @"This account is banned for cheating." : [NSString stringWithFormat:@"Sign-in refused (code %d).", res];
@@ -2153,7 +2159,10 @@ static UIImage *gamma_img(UIImage *src, float g) {
 @property unsigned base, accent;                        // the racer's site profile theme
 @property BOOL rememberOn;
 @property (copy) NSString *skinFor;                     // the user whose look is loading / shown
-@property (strong) UITextField *user, *pass;
+@property (strong) UITextField *user, *pass, *code;     // code: the website authenticator's 6 digits (shown when asked)
+@property (strong) UIStackView *codeRow;
+@property CGFloat uiScale;                              // the main row is drawn this much larger (iPads)
+@property (strong) UIView *mainRow;
 @property (strong) UILabel *formError, *signInFirst, *status, *verText, *serverName, *playText, *cardName;
 @property (strong) UIProgressView *bar;
 @property (strong) UIView *formCard, *profile, *overlay, *note, *serverList;
@@ -2256,11 +2265,36 @@ static NSArray *theme_colours(NSString *theme) {        // accent, band (the lau
     // design-test IPA closed at launch: the card was activated against the guide before main was added)
     [NSLayoutConstraint activateConstraints:@[mid, [cards.leadingAnchor constraintEqualToAnchor:right.leadingAnchor], [cards.trailingAnchor constraintEqualToAnchor:right.trailingAnchor],
         [cards.topAnchor constraintGreaterThanOrEqualToAnchor:right.topAnchor], [cards.bottomAnchor constraintLessThanOrEqualToAnchor:kb constant:-8]]];
+    // iPads (4 Dec 2026, the user: "fix the launcher on tablet, UI looks out of place"): the screen was pinned edge to
+    // edge, so the left column sat in the corner and the card stretched across the rest. It keeps its phone
+    // proportions now -- at most 900 points wide, in the middle -- and is enlarged to suit the screen (uiScale).
+    CGSize scr = UIScreen.mainScreen.bounds.size;
+    CGFloat sw = MAX(scr.width, scr.height), sh = MIN(scr.width, scr.height);
+    self.uiScale = MAX(1, MIN(1.6, MIN(sw / 900, sh / 440)));
+    self.mainRow = main;
+    CGFloat k = 1 / self.uiScale;
+    NSLayoutConstraint *wide = [main.widthAnchor constraintEqualToAnchor:g.widthAnchor multiplier:k constant:-32];
+    wide.priority = UILayoutPriorityDefaultHigh;
     [NSLayoutConstraint activateConstraints:@[
-        [main.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:16], [main.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-16],
-        [main.topAnchor constraintEqualToAnchor:g.topAnchor constant:12], [main.bottomAnchor constraintEqualToAnchor:g.bottomAnchor constant:-12],
+        [main.centerXAnchor constraintEqualToAnchor:g.centerXAnchor], [main.centerYAnchor constraintEqualToAnchor:g.centerYAnchor],
+        wide, [main.widthAnchor constraintLessThanOrEqualToConstant:900],
+        [main.heightAnchor constraintEqualToAnchor:g.heightAnchor multiplier:k constant:-24],
         [right.heightAnchor constraintEqualToAnchor:main.heightAnchor]]];
+    main.transform = CGAffineTransformMakeScale(self.uiScale, self.uiScale);
+    if (self.uiScale > 1) {      // layout does not see the enlargement: the card is lifted over the keyboard by hand
+        [NSNotificationCenter.defaultCenter removeObserver:self name:UIKeyboardWillChangeFrameNotification object:nil];
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(keyboardMoved:) name:UIKeyboardWillChangeFrameNotification object:nil];
+    }
     [self showSignedIn];
+}
+- (void)keyboardMoved:(NSNotification *)n {
+    CGAffineTransform sc = CGAffineTransformMakeScale(self.uiScale, self.uiScale);
+    self.mainRow.transform = sc;
+    CGRect kb = [self.view convertRect:[n.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue] fromView:nil];
+    if (self.formCard.hidden || kb.origin.y >= self.view.bounds.size.height) return;
+    CGRect card = [self.formCard convertRect:self.formCard.bounds toView:self.view];
+    CGFloat over = CGRectGetMaxY(card) + 8 - kb.origin.y;
+    if (over > 0) self.mainRow.transform = CGAffineTransformConcat(sc, CGAffineTransformMakeTranslation(0, -over));
 }
 - (UIView *)fieldLabel:(NSString *)s {
     UILabel *l = ck_label(s, f_disp(13, UIFontWeightBold), C_MUTED);
@@ -2312,7 +2346,14 @@ static NSArray *theme_colours(NSString *theme) {        // accent, band (the lau
     self.formError = ck_label(@"", f_body(13, UIFontWeightBold), C_ERROR);
     self.formError.numberOfLines = 0; self.formError.hidden = YES;
     self.signInBtn = ck_yellow([self t:@"Sign in" zh:@"登录"], 21, 50, ^(CKButton *b) { [w signIn]; });
-    UIStackView *on = vstack(@[grid, self.rememberBtn, self.formError, self.signInBtn], 10);
+    // The website authenticator (as the PC launcher's sign-in): hidden until the server answers "code needed"
+    // (4 Dec 2026, the user: "there is no field to enter code from authenticator on mobile")
+    self.code = [self field:NO];
+    self.code.keyboardType = UIKeyboardTypeNumberPad; self.code.textContentType = UITextContentTypeOneTimeCode;
+    self.code.placeholder = @"000000"; self.code.returnKeyType = UIReturnKeyGo;
+    self.codeRow = vstack(@[[self fieldLabel:[self t:@"Authenticator code" zh:@"身份验证码"]], self.code], 4);
+    self.codeRow.hidden = YES;
+    UIStackView *on = vstack(@[grid, self.codeRow, self.rememberBtn, self.formError, self.signInBtn], 10);
     on.layoutMargins = UIEdgeInsetsMake(16, 18, 16, 18); on.layoutMarginsRelativeArrangement = YES;
     UIView *chk = [[UIView alloc] init];
     chk.backgroundColor = checker(5); fix_h(chk, 10);
@@ -2436,6 +2477,7 @@ static NSArray *theme_colours(NSString *theme) {        // accent, band (the lau
 - (void)signIn {
     NSString *account = [[self.user.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet] lowercaseString] ?: @"";
     NSString *password = self.pass.text ?: @"";
+    NSString *otp = self.codeRow.hidden ? @"" : [self.code.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet] ?: @"";
     self.user.layer.borderColor = (account.length ? [UIColor colorWithWhite:1 alpha:0.14] : rgb(C_ERROR)).CGColor;
     self.pass.layer.borderColor = (password.length ? [UIColor colorWithWhite:1 alpha:0.14] : rgb(C_ERROR)).CGColor;
     if (!account.length || !password.length) { [self formErr:[self t:@"Enter your username and password." zh:@"请输入账号和密码。"]]; return; }
@@ -2447,17 +2489,26 @@ static NSArray *theme_colours(NSString *theme) {        // accent, band (the lau
     BOOL rem = self.rememberOn;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSString *err = nil, *err2 = nil;
-        NSDictionary *r = wire_request(HOSTS[s], account, password, 0x6f01, &err);
-        NSDictionary *p = r ? wire_request(HOSTS[s], account, r[@"key"], 0x6f03, &err2) : nil;     // only for the nickname (the card's name)
+        int res = -1;
+        NSDictionary *r = wire_request(HOSTS[s], account, password, 0x6f01, otp, &res, &err);
+        NSDictionary *p = r ? wire_request(HOSTS[s], account, r[@"key"], 0x6f03, nil, NULL, &err2) : nil;     // only for the nickname (the card's name)
         dispatch_async(dispatch_get_main_queue(), ^{
             self.signInBtn.enabled = YES;
             [self.signInBtn setTitle:[self t:@"Sign in" zh:@"登录"] forState:UIControlStateNormal];
+            if (res == 40 || res == 41) {                        // the authenticator is on: ask for (another) code
+                self.codeRow.hidden = NO; self.code.text = @"";
+                [self.code becomeFirstResponder];
+                [self formErr:res == 40 ? [self t:@"Enter the 6-digit code from your authenticator app." zh:@"请输入身份验证器中的 6 位验证码。"]
+                                        : [self t:@"That code isn't right. Check your authenticator app and try again." zh:@"验证码不正确，请查看身份验证器后重试。"]];
+                return;
+            }
             if (!r) { [self formErr:err ?: [self t:@"Cannot reach the server." zh:@"无法连接服务器。"]]; return; }
             [self.prefs setObject:account forKey:@"user"]; [self.prefs setInteger:s forKey:@"server"]; [self.prefs setBool:rem forKey:@"remember"];
             if ([p[@"nick"] length]) [self.prefs setObject:p[@"nick"] forKey:@"nick"]; else [self.prefs removeObjectForKey:@"nick"];
             if (rem) { [self.prefs setObject:r[@"key"] forKey:@"key"]; [self.prefs setInteger:s forKey:@"keyServer"]; }
             else { [self.prefs removeObjectForKey:@"key"]; self.sessionKey = r[@"key"]; self.sessionSrv = s; }
             self.pass.text = @"";
+            self.code.text = @""; self.codeRow.hidden = YES;
             self.skinFor = nil;
             [self showSignedIn];
         });
@@ -2846,7 +2897,7 @@ static BOOL g_crash_sending;
         shop_sync(game, API[srv]);
         [self say:@"Signing in..." error:NO];
         NSString *err = nil;
-        NSDictionary *p = wire_request(HOSTS[srv], account, key, 0x6f03, &err);     // fresh one-time pass, like the launcher's Play
+        NSDictionary *p = wire_request(HOSTS[srv], account, key, 0x6f03, nil, NULL, &err);     // fresh one-time pass, like the launcher's Play
         if (!p) { [self fail:err badLogin:[err hasPrefix:@"Wrong"] || [err hasPrefix:@"Sign-in refused"]]; return; }
         [self.prefs setInteger:srv forKey:@"server"];
         if ([p[@"nick"] length]) [self.prefs setObject:p[@"nick"] forKey:@"nick"];   // the account card's name
