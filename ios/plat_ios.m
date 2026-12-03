@@ -1020,6 +1020,20 @@ static UIColor *rgb(unsigned v) { return [UIColor colorWithRed:((v >> 16) & 255)
 // buttons: image/touch_<name>.png). Tap an item, then slide it; two fingers or the Size slider resize it.
 // Elements: image/hud_elements.txt (shared with hud.c). Result: <game>/hud_layout.txt "name x y scale" (1280x720 pixels).
 static const CGFloat HGW = 1280, HGH = 720;
+// The real screen around the game's 1280x720 (runtime gpu_wide / gpu_tall): HOX game pixels more on each side of a
+// screen wider than 16:9, HOY above and below on a less wide one (iPads). 0 with Screen fill off.
+static CGFloat HOX, HOY;
+static void hud_screen_shape(void) {
+    CGSize b = UIScreen.mainScreen.bounds.size;
+    CGFloat sw = MAX(b.width, b.height), sh = MIN(b.width, b.height);
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    HOX = HOY = 0;
+    if (sh <= 0 || ([d objectForKey:@"wide"] && ![d boolForKey:@"wide"])) return;
+    HOX = (MIN(MAX(HGW, floor(HGH * sw / sh / 2 + 0.25) * 2), HGW * 2) - HGW) / 2;
+    HOY = (MIN(MAX(HGH, floor(HGW * sh / sw / 2 + 0.25) * 2), HGH * 2) - HGH) / 2;
+}
+// where the game puts an element the player has not placed (hud.c load, touch_ui.c geom)
+static CGFloat hud_def_y(CGFloat sy, CGFloat sh) { return sy + (sy + sh / 2 < HGH / 2 ? -HOY : HOY); }
 
 @interface HudElem : NSObject
 @property (copy) NSString *name, *label;
@@ -1321,7 +1335,7 @@ static UIImage *icon_cut(UIImage *src) {
     if ((self = [super initWithFrame:f])) { self.multipleTouchEnabled = YES; self.backgroundColor = rgb(0x0A0E18); _live = [NSMutableArray array]; }
     return self;
 }
-- (CGFloat)scale { return MIN(self.bounds.size.width / HGW, self.bounds.size.height / HGH); }
+- (CGFloat)scale { return MIN(self.bounds.size.width / (HGW + 2 * HOX), self.bounds.size.height / (HGH + 2 * HOY)); }
 - (CGPoint)origin { CGFloat k = self.scale; return CGPointMake((self.bounds.size.width - HGW * k) / 2, (self.bounds.size.height - HGH * k) / 2); }
 - (CGRect)rect:(HudElem *)e {
     CGFloat k = self.scale; CGPoint o = self.origin;
@@ -1329,7 +1343,7 @@ static UIImage *icon_cut(UIImage *src) {
 }
 - (void)drawRect:(CGRect)dirty {
     CGFloat k = self.scale; CGPoint o = self.origin;
-    CGRect screen = CGRectMake(o.x, o.y, HGW * k, HGH * k);
+    CGRect screen = CGRectMake(o.x - HOX * k, o.y - HOY * k, (HGW + 2 * HOX) * k, (HGH + 2 * HOY) * k);
     [rgb(0x111827) setFill]; UIRectFill(screen);                  // the race screen: plain
     [rgb(0x2A3A6E) setStroke]; UIRectFrame(screen);
     NSShadow *sh = [[NSShadow alloc] init]; sh.shadowColor = UIColor.blackColor; sh.shadowBlurRadius = 2; sh.shadowOffset = CGSizeMake(0, 1);
@@ -1385,8 +1399,8 @@ static UIImage *icon_cut(UIImage *src) {
     } else {
         a.x += (p.x - _last.x) / self.scale; a.y += (p.y - _last.y) / self.scale;
     }
-    a.x = MAX(-a.sw * a.s / 2, MIN(HGW - a.sw * a.s / 2, a.x));
-    a.y = MAX(-a.sh * a.s / 2, MIN(HGH - a.sh * a.s / 2, a.y));
+    a.x = MAX(-HOX - a.sw * a.s / 2, MIN(HGW + HOX - a.sw * a.s / 2, a.x));
+    a.y = MAX(-HOY - a.sh * a.s / 2, MIN(HGH + HOY - a.sh * a.s / 2, a.y));
     _last = p;
     [self.vc showInfo];
     [self setNeedsDisplay];
@@ -1423,6 +1437,7 @@ static NSDictionary *hud_zh(void) {
     self.opacity = 0.6;
     NSDictionary *zhNames = hud_zh();
     NSString *list = [NSString stringWithContentsOfFile:[bundle_image() stringByAppendingPathComponent:@"hud_elements.txt"] encoding:NSUTF8StringEncoding error:nil];
+    hud_screen_shape();
     for (NSString *raw in [list componentsSeparatedByString:@"\n"]) {
         NSString *line = [raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         if (!line.length || [line hasPrefix:@"#"]) continue;
@@ -1431,7 +1446,8 @@ static NSDictionary *hud_zh(void) {
         if (![sc scanUpToCharactersFromSet:NSCharacterSet.whitespaceCharacterSet intoString:&name]) continue;
         if (![sc scanDouble:&v[0]] || ![sc scanDouble:&v[1]] || ![sc scanDouble:&v[2]] || ![sc scanDouble:&v[3]]) continue;
         HudElem *e = [[HudElem alloc] init];
-        e.name = name; e.sx = e.x = v[0]; e.sy = e.y = v[1]; e.sw = v[2]; e.sh = v[3]; e.s = 1;
+        e.name = name; e.sx = e.x = v[0]; e.sy = v[1]; e.sw = v[2]; e.sh = v[3]; e.s = 1;
+        e.y = hud_def_y(e.sy, e.sh);
         e.label = [[line substringFromIndex:sc.scanLocation] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
         if (self.zh && zhNames[name]) e.label = zhNames[name];
         e.touch = [name hasPrefix:@"touch_"];
@@ -1579,14 +1595,14 @@ static NSDictionary *hud_zh(void) {
     [self showInfo]; [self.canvas setNeedsDisplay];
 }
 - (void)reset {
-    for (HudElem *e in self.elems) { e.x = e.sx; e.y = e.sy; e.s = 1; }
+    for (HudElem *e in self.elems) { e.x = e.sx; e.y = hud_def_y(e.sy, e.sh); e.s = 1; }
     self.opacity = 0.6;
     [self showInfo]; [self.canvas setNeedsDisplay];
 }
 - (void)save {
     NSMutableString *t = [NSMutableString stringWithString:@"# HUD layout from the editor: name x y scale (game pixels 1280x720, top-left)\n"];
     for (HudElem *e in [self.elems arrayByAddingObjectsFromArray:self.kept ?: @[]])
-        if (e.x != e.sx || e.y != e.sy || e.s != 1) [t appendFormat:@"%@ %.1f %.1f %.3f\n", e.name, e.x, e.y, e.s];
+        if (e.x != e.sx || e.y != hud_def_y(e.sy, e.sh) || e.s != 1) [t appendFormat:@"%@ %.1f %.1f %.3f\n", e.name, e.x, e.y, e.s];
     [t appendFormat:@"touch_opacity %.2f\n", self.opacity];
     [NSFileManager.defaultManager createDirectoryAtPath:[self.layoutPath stringByDeletingLastPathComponent] withIntermediateDirectories:YES attributes:nil error:nil];
     [t writeToFile:self.layoutPath atomically:YES encoding:NSUTF8StringEncoding error:nil];

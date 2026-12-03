@@ -14,6 +14,7 @@
 struct GpuTex {
     WGPUTexture tex; WGPUTextureView view; int w, h, levels, rt, depth; int cube; int etc;
     float k;                             // < 1: a screen-sized off-screen picture made at render quality (w, h = real size)
+    int screen;                          // a screen-sized off-screen picture in the real screen's shape (gpu_tex_create)
     u32 used_batch;                      // batch that last sampled it (upload must flush first)
 };
 
@@ -48,9 +49,29 @@ static int tall_height(int gw, int gh) {
     int h = ((int)((double)gw * sh / sw + 0.5)) & ~1;
     return h > gh ? (h < gh * 2 ? h : gh * 2) : gh;
 }
+// Sharp menus and HUD (4 Dec 2026, the user: "why does mobile/ipad UI looks pixelated, should not"): the back buffer
+// was the game's 1280x720-class picture, enlarged to the screen at present -- more than 2x on an iPad. It now has the
+// screen's own pixels (g_ks = screen pixels per game pixel, 1..3): the game keeps its coordinates, viewport and
+// scissor are scaled (GpuTex.k, as render quality does), 2D is drawn with smooth sampling (gpu_draw). The race's 3D
+// world still goes through the scene target at the game's size x render quality, so a race costs what it did.
+// Low-memory phones (CK_LOWMEM) keep the small back buffer.
+static float g_ks = 1;
 static void shape(int w, int h) {
     g_gw = w; g_bw = wide_width(w, h); g_ox = (g_bw - g_gw) / 2;
     g_gh = h; g_bh = tall_height(w, h); g_oy = (g_bh - g_gh) / 2;
+    void plat_client_size(int *w, int *h);
+    int sw = 0, sh = 0;
+    plat_client_size(&sw, &sh);
+    const char *lm = getenv("CK_LOWMEM"), *hs = getenv("CK_SHARP");
+    float k = sw > 0 && sh > 0 ? fminf((float)sw / g_bw, (float)sh / g_bh) : 1;
+    g_ks = (lm && *lm == '1') || (hs && *hs == '0') || k < 1.05f ? 1 : k > 3 ? 3 : k;
+    if (hs && atof(hs) > 1) g_ks = (float)atof(hs);      // testing: a given factor on any screen (CK_SHARP=2)
+}
+static GpuTex *tex_new(int w, int h, int levels, int rt, int depth);
+static GpuTex *bb_new(void) {
+    GpuTex *t = tex_new((int)(g_bw * g_ks + 0.5f), (int)(g_bh * g_ks + 0.5f), 1, 1, 0);
+    t->k = g_ks;
+    return t;
 }
 void gpu_wide(int *gw, int *rw, int *ox) { *gw = g_gw; *rw = g_bw; *ox = g_ox; }
 void gpu_tall(int *gh, int *rh, int *oy) { *gh = g_gh; *rh = g_bh; *oy = g_oy; }
@@ -447,13 +468,13 @@ void gpu_init(void *native_window, int width, int height) {
     bd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst; bd.size = UB_SIZE; g_ub = wgpuDeviceCreateBuffer(g_dev, &bd);
     g_vstage = malloc(VB_SIZE); g_istage = malloc(IB_SIZE); g_ustage = malloc(UB_SIZE);
     { const char *e = getenv("CK_SCALE"); int pc = e ? atoi(e) : 100; g_rs = pc >= 50 && pc < 100 ? pc / 100.0f : 1; }
-    g_bb = tex_new(g_bw, g_bh, 1, 1, 0);
+    g_bb = bb_new();
     g_white = tex_new(1, 1, 1, 0, 0);
     u32 wpx = 0xffffffffu;
     gpu_tex_upload(g_white, 0, 0, 0, 1, 1, &wpx, 1);
     g_target = 0;
-    rt_log("gpu_wgpu: device ready, back buffer %dx%d (game %dx%d at %d,%d), race 3D at %dx%d (render quality %.0f%%), surface format %d\n",
-           g_bw, g_bh, g_gw, g_gh, g_ox, g_oy, bb_w(), bb_h(), g_rs * 100, (int)g_surf_fmt);
+    rt_log("gpu_wgpu: device ready, back buffer %dx%d shown as %dx%d (game %dx%d at %d,%d), race 3D at %dx%d (render quality %.0f%%), surface format %d\n",
+           g_bb->w, g_bb->h, g_bw, g_bh, g_gw, g_gh, g_ox, g_oy, bb_w(), bb_h(), g_rs * 100, (int)g_surf_fmt);
     // A low-memory phone (launcher CK_LOWMEM=1) builds pipelines when first drawn, not every shipped one at start: on
     // 4 GB Android phones that burst ran the GPU out ("Not enough memory left") and lost the device (15 Nov 2026 reports)
     const char *lm = getenv("CK_LOWMEM");
@@ -469,7 +490,7 @@ void gpu_init(void *native_window, int width, int height) {
 void gpu_resize(int w, int h) {
     if (w == g_gw && h == g_gh) return;
     shape(w, h);
-    g_bb = tex_new(g_bw, g_bh, 1, 1, 0);    // old one leaks: rare (device reset)
+    g_bb = bb_new();    // old one leaks: rare (device reset)
 }
 void gpu_backbuffer_size(int *w, int *h) { *w = g_gw; *h = g_gh; }      // the game's size (touch layout, HUD)
 
@@ -497,14 +518,19 @@ GpuTex *gpu_tex_create(const GTexDesc *d) {
     }
     // Render quality also shrinks the game's screen-sized off-screen pictures: on many tracks the whole race world is
     // drawn into one (1280x720) before it reaches the screen, so scaling only the back buffer changed nothing there
-    if (d->rt && !d->depth && g_rs < 1 && d->w == g_gw && d->h == g_gh) {
-        GpuTex *t = tex_new((int)(d->w * g_rs), (int)(d->h * g_rs), 1, 1, 0);
+    // ... and they take the real screen's shape (4 Dec 2026): the race intro's fly-through draws the world into one
+    // and shows it as a full-screen picture, which was stretched on every screen that is not 16:9. d3d9.c draws into
+    // them as it draws to the back buffer (wider / taller view), so the full-screen picture comes out 1:1.
+    if (d->rt && !d->depth && d->w == g_gw && d->h == g_gh && (g_rs < 1 || g_bw != g_gw || g_bh != g_gh)) {
+        GpuTex *t = tex_new((int)(g_bw * g_rs), (int)(g_bh * g_rs), 1, 1, 0);
         t->k = g_rs;
+        t->screen = g_bw != g_gw || g_bh != g_gh;
         return t;
     }
     return tex_new(d->w, d->h, d->rt ? 1 : levels, d->rt, d->depth);
 }
 int gpu_has_etc2(void) { return g_etc2; }
+int gpu_tex_screen(const GpuTex *t) { return t && t->screen; }
 void gpu_tex_upload_etc2(GpuTex *t, int level, const u8 *blocks, int w, int h) {
     if (!t || !t->etc || (level & 15) >= t->levels) return;
     level &= 15;
@@ -613,7 +639,7 @@ static void begin_pass(void) {
         dt = g_bbdepth;
     }
     // a screen-sized off-screen picture made smaller by render quality (gpu_tex_create): its own depth of that size
-    if (g_target && g_target->k > 0 && g_target->k < 1 && dt) {
+    if (g_target && ((g_target->k > 0 && g_target->k < 1) || g_target->screen) && dt) {
         static GpuTex *rtdepth;
         if (!rtdepth || rtdepth->w != ct->w || rtdepth->h != ct->h) rtdepth = tex_new(ct->w, ct->h, 1, 0, 1);   // old one leaks: size changes are rare
         dt = rtdepth;
@@ -1044,7 +1070,7 @@ void gpu_draw(const GDraw *d) {
     if (g_voff + vbytes > VB_SIZE || g_ioff + ibytes + 4 > IB_SIZE || g_uoff + USTRIDE > UB_SIZE) flush();
     if (vbytes > VB_SIZE || ibytes > IB_SIZE) return;
     if (!g_target) {                              // back buffer draws: the race's 3D world -> the scene target
-        int scene = d->lowres && g_rs < 1;
+        int scene = d->lowres && (g_rs < 1 || g_ks > 1);
         if (scene != g_in_scene) {
             end_pass();
             if (g_in_scene && g_scene_pending) scene_resolve();
@@ -1061,7 +1087,7 @@ void gpu_draw(const GDraw *d) {
     mat_mul(wv, s->proj.m, wvp);
     put_mat(u, 0, wvp); put_mat(u, 64, wv); put_mat(u, 128, s->texm[0].m); put_mat(u, 192, s->texm[1].m);
     GpuTex *ct = g_pass_target;
-    float k = ct == g_scene ? g_rs : ct->k > 0 && ct->k < 1 ? ct->k : 1;      // render quality: game pixels -> scene pixels
+    float k = ct == g_scene ? g_rs : ct->k > 0 ? ct->k : 1;      // game pixels -> the target's pixels (render quality, sharp back buffer)
     put4(u, 256, ct == g_scene ? (float)g_bw : (float)ct->w / k, ct == g_scene ? (float)g_bh : (float)ct->h / k, 0, 0);
     u32 fl = (d->pretransformed ? 1u : 0) | (s->lighting && d->has_normal ? 2u : 0) | (d->has_normal ? 4u : 0) | (d->has_diffuse ? 8u : 0) |
              (d->has_specular ? 16u : 0) | (s->specular_enable ? 32u : 0) | (s->normalize ? 64u : 0) | (s->localviewer ? 128u : 0) |
@@ -1156,7 +1182,11 @@ void gpu_draw(const GDraw *d) {
     if (!p) return;                               // a race pipeline still being built (pipe_queue): this draw waits
     if (p != g_ps.pipe) { wgpuRenderPassEncoderSetPipeline(g_pass, p); g_ps.pipe = p; }
     wgpuRenderPassEncoderSetBindGroup(g_pass, 0, g_ubg, 1, &uoff);
-    WGPUBindGroup tg = tex_group(t0, sampler(&s->samp[0]), t1, sampler(&s->samp[1]));
+    // 2D on the screen is drawn enlarged (the sharp back buffer, the phone / tablet layouts): the game's point
+    // sampling made it blocky. The shader puts pixel centres where D3D9 has them, so 1:1 pictures do not change.
+    GSampler sm0 = s->samp[0];
+    if (d->pretransformed && ct == g_bb) { if (sm0.magf < 2) sm0.magf = 2; if (sm0.minf < 2) sm0.minf = 2; }
+    WGPUBindGroup tg = tex_group(t0, sampler(&sm0), t1, sampler(&s->samp[1]));
     if (tg != g_ps.tex) { wgpuRenderPassEncoderSetBindGroup(g_pass, 1, tg, 0, 0); g_ps.tex = tg; }
     if (!g_ps.vp_set || memcmp(vp, g_ps.vp, sizeof vp)) {
         wgpuRenderPassEncoderSetViewport(g_pass, vp[0], vp[1], vp[2], vp[3], vp[4], vp[5]);
@@ -1213,6 +1243,34 @@ static int follow_window(void) {
     rt_log("gpu_wgpu: new window surface\n");
     return 1;
 }
+// The window changed shape after the start (an iPad window resized, a foldable opened, split screen): the back
+// buffer takes the new shape once the size has held for half a second -- not on every step of a drag. The game keeps
+// its 1280x720; hud.c lays its screens out again.
+void hud_reshape(void);
+static void follow_shape(void) {
+    static int pw, ph, cw, ch;
+    static u32 since;
+    void plat_client_size(int *w, int *h);
+    int sw = 0, sh = 0;
+    plat_client_size(&sw, &sh);
+    if (sw <= 0 || sh <= 0) return;
+    if (!cw) { cw = sw; ch = sh; }                          // the size the start-up shape was made for
+    if (sw == cw && sh == ch) { pw = 0; return; }
+    if (sw != pw || sh != ph) { pw = sw; ph = sh; since = ms_now(); return; }
+    if (ms_now() - since < 500) return;
+    cw = sw; ch = sh; pw = 0;
+    int ow = g_bw, oh = g_bh;
+    float ok = g_ks;
+    shape(g_gw, g_gh);
+    if (g_bw == ow && g_bh == oh && g_ks == ok) return;
+    flush();
+    GpuTex *old = g_bb;
+    g_bb = bb_new();                                        // before the old one goes: never the same address
+    gpu_tex_destroy(old);
+    configure_surface();
+    hud_reshape();
+    rt_log("gpu_wgpu: window now %dx%d: back buffer %dx%d shown as %dx%d (game at %d,%d)\n", sw, sh, g_bb->w, g_bb->h, g_bw, g_bh, g_ox, g_oy);
+}
 void ui_bridge_tick(void);
 void gpu_present(void) {
     static u32 nchk;
@@ -1228,6 +1286,7 @@ void gpu_present(void) {
     if (g_scene_pending) scene_resolve();          // a frame that ended on 3D
     g_in_scene = 0;
     if (!follow_window()) { usleep(33000); return; }   // background: ~30 frames a second keep the game talking to the server
+    follow_shape();
     // scale the game's back buffer onto the surface, keeping its aspect ratio
     WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
     wgpuSurfaceGetCurrentTexture(g_surf, &st);

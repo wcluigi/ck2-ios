@@ -1143,6 +1143,9 @@ static void draw_common(u32 prim, u32 first_vertex, u32 nverts, const u8 *ib, in
     const float *P = g_st.proj.m;
     // the screen, or a screen-sized off-screen picture (many tracks draw the whole race world into one first)
     int scr = to_bb || (rtr && rtr->w >= (u32)gw && rtr->h >= (u32)g_bb_h);
+    // a screen-sized off-screen picture in the real screen's shape (the race intro's fly-through): drawn into like
+    // the back buffer -- wider / taller view, 2D in the middle -- so its full-screen picture is 1:1 on the screen
+    int wb = to_bb || (rtr && gpu_tex_screen(rtr->gt));
     // Effects: Fewer (launcher option, CK_EFFECTS=0; 11 Nov 2026, the user: "disable the effects"): the race world's
     // additive glows -- item-box halos, sparks, trails, nitro flames, aura glows (src alpha + dst ONE, no depth
     // write) -- are not drawn, in races and on the room's kart cards. Solid things, item boxes and the HUD stay.
@@ -1163,9 +1166,9 @@ static void draw_common(u32 prim, u32 first_vertex, u32 nverts, const u8 *ib, in
         float v[3] = {wx * V[0] + wy * V[4] + wz * V[8] + V[12], wx * V[1] + wy * V[5] + wz * V[9] + V[13], wx * V[2] + wy * V[6] + wz * V[10] + V[14]};
         float s0 = W[0] * W[0] + W[1] * W[1] + W[2] * W[2], s1 = W[4] * W[4] + W[5] * W[5] + W[6] * W[6], s2 = W[8] * W[8] + W[9] * W[9] + W[10] * W[10];
         float r = sqrtf(s0 > s1 ? (s0 > s2 ? s0 : s2) : (s1 > s2 ? s1 : s2)) * bs[3] * 1.05f + 1.f;   // a little slack
-        float kx = to_bb && ox > 0 ? (float)gw / (float)rw : 1.f;             // widescreen narrows column 0
+        float kx = wb && ox > 0 ? (float)gw / (float)rw : 1.f;             // widescreen narrows column 0
         // clip = view * P (row vectors): column j = (P[j], P[4+j], P[8+j], P[12+j]); planes w+x, w-x, w+y, w-y, z, w-z
-        float ky = to_bb && oy > 0 ? (float)gh / (float)rh : 1.f;             // tablets: column 1 the same
+        float ky = wb && oy > 0 ? (float)gh / (float)rh : 1.f;             // tablets: column 1 the same
         float c0[4] = {P[0] * kx, P[4] * kx, P[8] * kx, P[12] * kx}, c1[4] = {P[1] * ky, P[5] * ky, P[9] * ky, P[13] * ky};
         float c2[4] = {P[2], P[6], P[10], P[14]}, c3[4] = {P[3], P[7], P[11], P[15]};
         float pl[6][4];
@@ -1280,7 +1283,7 @@ send:
     // ~40 % of the game thread in memcpy at 750 draws a frame (5 Nov 2026 profile)
     // Tablets (gpu_tall): the same downwards -- 3D over the whole height, full-screen 2D stretched, the rest oy lower.
     struct { u32 vp_x, vp_y, vp_w, vp_h; int sc[4]; float p0, p4, p8, p12, p1, p5, p9, p13; } keep;
-    int patched = to_bb && (ox > 0 || oy > 0 || xf.on);
+    int patched = wb && (ox > 0 || oy > 0 || xf.on);
     GState *ws = &g_st;
     if (patched) {
         keep.vp_x = g_st.vp_x; keep.vp_y = g_st.vp_y; keep.vp_w = g_st.vp_w; keep.vp_h = g_st.vp_h;

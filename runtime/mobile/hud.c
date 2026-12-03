@@ -60,6 +60,8 @@ static void load(void) {
     }
     rt_log("hud: %d elements, %d placed by the player\n", g_nel, moved);
 }
+static int g_relayout;
+void hud_reshape(void) { g_loaded = 0; g_nel = 0; g_relayout = 1; }      // the screen changed shape (gpu_wgpu.c follow_shape)
 static const HudElem *find(const char *name) {
     if (!g_loaded) load();
     for (int i = 0; i < g_nel; i++) if (!strcmp(g_el[i].name, name)) return &g_el[i];
@@ -297,6 +299,8 @@ static void chan_frame(void) {       // hud_frame
     static int was;
     int on = chan_on();
     if (on != was) { if (on) chan_layout(); rt_log("hud: lobby/room layout %s\n", on ? "on" : "off"); was = on; }
+    else if (on && g_relayout) chan_layout();
+    g_relayout = 0;
 }
 static int in_rects(const Rect *r, int n, float x0, float y0, float x1, float y1) {
     for (int i = 0; i < n; i++)
@@ -418,6 +422,7 @@ void hud_draw(GVert *v, u32 n, const void *tex, HudXf *xf) {
     hud_draw0(v, n, tex, xf);
     float k = hud_menu_scale();
     if (xf->on || k == 1) return;        // a lobby / room part has its own place
+    if (gpu_tex_screen(tex)) return;     // the race intro's world, shown as one full-screen picture: 1:1 (d3d9.c)
     menu_xf(xf, k);
     for (u32 i = 0; i < n; i++) { v[i].pos[0] = 640 + (v[i].pos[0] - 640) * k; v[i].pos[1] = 360 + (v[i].pos[1] - 360) * k; }
 }

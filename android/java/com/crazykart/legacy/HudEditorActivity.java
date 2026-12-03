@@ -45,6 +45,26 @@ import java.util.Locale;
 // The result goes to <external files>/game/hud_layout.txt: "name x y scale" (game pixels, 1280x720, top-left).
 public class HudEditorActivity extends Activity {
     static final float GW = 1280, GH = 720;
+    // The real screen around the game's 1280x720 (runtime gpu_wide / gpu_tall): OX game pixels more on each side of a
+    // screen wider than 16:9, OY above and below on a less wide one (tablets). 0 with "16:9 with bars" (options wide=0).
+    float OX = 0, OY = 0;
+    void screenShape() {
+        android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+        getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+        float sw = Math.max(dm.widthPixels, dm.heightPixels), sh = Math.min(dm.widthPixels, dm.heightPixels);
+        boolean wide = true;
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(new File(gameDir(), "options.txt")), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = r.readLine()) != null) if (line.trim().equals("wide=0")) wide = false;
+        } catch (Exception ignored) {
+        }
+        if (!wide || sh <= 0) return;
+        OX = (Math.min(Math.max(GW, (float) Math.floor(GH * sw / sh / 2 + 0.25f) * 2), GW * 2) - GW) / 2;
+        OY = (Math.min(Math.max(GH, (float) Math.floor(GW * sh / sw / 2 + 0.25f) * 2), GH * 2) - GH) / 2;
+    }
+    // where the game puts an element the player has not placed (hud.c load, touch_ui.c geom): top half up to the real
+    // top edge, bottom half down to the real bottom edge
+    float defY(Elem e) { return e.sy + (e.sy + e.sh / 2 < GH / 2 ? -OY : OY); }
     static final int SLAB = 0xFF0E1F5C, INK = 0xFF131A2E, YELLOW = 0xFFF5C21B, MUTED = 0xFFB7C4E8;   // launcher colours
 
     static class Elem {
@@ -232,6 +252,7 @@ public class HudEditorActivity extends Activity {
     }
 
     void loadElements() {
+        screenShape();
         try (BufferedReader r = new BufferedReader(new InputStreamReader(getAssets().open("hud_elements.txt"), StandardCharsets.UTF_8))) {
             String line;
             while ((line = r.readLine()) != null) {
@@ -243,7 +264,7 @@ public class HudEditorActivity extends Activity {
                 e.name = f[0]; e.sx = Float.parseFloat(f[1]); e.sy = Float.parseFloat(f[2]);
                 e.sw = Float.parseFloat(f[3]); e.sh = Float.parseFloat(f[4]); e.label = f[5];
                 e.touch = e.name.startsWith("touch_");
-                e.x = e.sx; e.y = e.sy;
+                e.x = e.sx; e.y = defY(e);
                 elems.add(e);
             }
         } catch (Exception ignored) {
@@ -308,7 +329,7 @@ public class HudEditorActivity extends Activity {
         List<Elem> all = new ArrayList<>(elems);
         all.addAll(kept);
         for (Elem e : all)
-            if (e.x != e.sx || e.y != e.sy || e.s != 1)
+            if (e.x != e.sx || e.y != defY(e) || e.s != 1)
                 sb.append(String.format(Locale.ROOT, "%s %.1f %.1f %.3f\n", e.name, e.x, e.y, e.s));
         sb.append(String.format(Locale.ROOT, "touch_opacity %.2f\n", opacity));
         try {
@@ -382,7 +403,7 @@ public class HudEditorActivity extends Activity {
     }
 
     void reset() {
-        for (Elem e : elems) { e.x = e.sx; e.y = e.sy; e.s = 1; }
+        for (Elem e : elems) { e.x = e.sx; e.y = defY(e); e.s = 1; }
         opacity = 0.6f;
         view.showInfo();
         view.invalidate();
@@ -408,8 +429,8 @@ public class HudEditorActivity extends Activity {
         }
 
         void fit() {
-            scale = Math.min(getWidth() / GW, getHeight() / GH);
-            ox = (getWidth() - GW * scale) / 2; oy = (getHeight() - GH * scale) / 2;
+            scale = Math.min(getWidth() / (GW + 2 * OX), getHeight() / (GH + 2 * OY));
+            ox = (getWidth() - GW * scale) / 2; oy = (getHeight() - GH * scale) / 2;      // the game's 0,0
         }
 
         RectF rect(Elem e) {
@@ -434,8 +455,8 @@ public class HudEditorActivity extends Activity {
         protected void onDraw(Canvas c) {
             fit();
             fill.setColor(0xFF111827);                        // the race screen: plain
-            c.drawRect(ox, oy, ox + GW * scale, oy + GH * scale, fill);
-            c.drawRect(ox, oy, ox + GW * scale, oy + GH * scale, frame);
+            c.drawRect(ox - OX * scale, oy - OY * scale, ox + (GW + OX) * scale, oy + (GH + OY) * scale, fill);
+            c.drawRect(ox - OX * scale, oy - OY * scale, ox + (GW + OX) * scale, oy + (GH + OY) * scale, frame);
             for (Elem e : elems) {
                 RectF r = rect(e);
                 if (e.pic != null) {
@@ -495,8 +516,8 @@ public class HudEditorActivity extends Activity {
                     } else {
                         active.x += (ev.getX() - lastX) / scale; active.y += (ev.getY() - lastY) / scale;
                     }
-                    active.x = Math.max(-active.sw * active.s / 2, Math.min(GW - active.sw * active.s / 2, active.x));
-                    active.y = Math.max(-active.sh * active.s / 2, Math.min(GH - active.sh * active.s / 2, active.y));
+                    active.x = Math.max(-OX - active.sw * active.s / 2, Math.min(GW + OX - active.sw * active.s / 2, active.x));
+                    active.y = Math.max(-OY - active.sh * active.s / 2, Math.min(GH + OY - active.sh * active.s / 2, active.y));
                     lastX = ev.getX(); lastY = ev.getY();
                     showInfo();
                     invalidate();
