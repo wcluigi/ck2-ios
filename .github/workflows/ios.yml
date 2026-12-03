@@ -8,7 +8,7 @@ on:
       check: { description: "syntax check of ios/plat_ios.m only (no .ipa)", type: boolean, default: false }
   push:
     branches: [main]
-    paths: ["ios/**", "runtime/**", "out_m/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", "runtime/**", "out_m/**", "third_party/tweetnacl/**", ".github/workflows/ios.yml"]
 jobs:
   ipa:
     runs-on: macos-15
@@ -25,6 +25,7 @@ jobs:
         run: |
           INC=$(dirname "$(find "$RUNNER_TEMP/wgpu" -name webgpu.h | head -1)")/..
           xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=14.0 -fsyntax-only -fobjc-arc -Wall -Iruntime -Iruntime/mobile -I"$INC" ios/plat_ios.m
+          xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=14.0 -fsyntax-only -w third_party/tweetnacl/tweetnacl.c
       - name: game data
         if: ${{ !inputs.check }}
         env: { GH_TOKEN: "${{ github.token }}" }
@@ -43,4 +44,4 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           gh release view ios -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create ios -R "$GITHUB_REPOSITORY" --title "iOS build" --notes "Unsigned .ipa for sideloading."
-          gh release upload ios build/ios/CrazyKartLegacy-iOS.ipa -R "$GITHUB_REPOSITORY" --clobber
+          gh release upload ios build/ios/CrazyKartLegacy-iOS.ipa build/ios/CrazyKartLegacy-iOS-lean.ipa -R "$GITHUB_REPOSITORY" --clobber

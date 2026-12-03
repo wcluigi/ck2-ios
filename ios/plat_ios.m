@@ -10,6 +10,7 @@
 #import <GameController/GameController.h>
 #import <WebKit/WebKit.h>
 #import <PhotosUI/PhotosUI.h>
+#include <CommonCrypto/CommonDigest.h>
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -915,6 +916,221 @@ static void shop_sync(NSString *game, NSString *api) {
         NSString *target = [game stringByAppendingPathComponent:shops[i][0]];
         if (body && [[NSFileManager defaultManager] fileExistsAtPath:target]) [body writeToFile:target atomically:YES];
     }
+}
+
+// ---- game file updates (4 Dec 2026, the user: updates "without fully downloading all, just files"): Android's
+// Patcher.java here. The game data comes from the same signed patch the PC players get (ck2server /patch on India and
+// Hong Kong, http :6912), so a new game release needs no new .ipa unless the lifted client or this launcher changed.
+// - /patch/manifest.md5 first: equal to the last one finished (patchstate.json) and every file still there = done.
+// - manifest.json must verify against the release key (Ed25519: third_party/tweetnacl) and must not be older than the
+//   last one. Each listed file is compared (size + mtime from patchstate.json, else hashed -- the first run after this
+//   build hashes everything once); changed ones are downloaded as *.ckpart, checked against the sha256 and moved in.
+// - Skipped: Launcher/, LegacyUI/ and .exe (PC only); the two shop files (shop_sync writes the server's at every Play)
+//   are only fetched when missing. A name goes where it already is in any letter case (the phone's disk tells cases
+//   apart, the game does not: plat.c host_path).
+// - A build without the game data inside (LEAN=1, the small update .ipa) downloads all of it here on a new install.
+void randombytes(unsigned char *b, unsigned long long n) { arc4random_buf(b, (size_t)n); }   // tweetnacl's key making (unused) links to it
+extern int crypto_sign_ed25519_tweet_open(unsigned char *m, unsigned long long *mlen, const unsigned char *sm, unsigned long long n, const unsigned char *pk);
+
+static BOOL patch_signed(NSData *body, NSData *sig) {
+    NSData *spki = [[NSData alloc] initWithBase64EncodedString:@"MCowBQYDK2VwAyEAVwEjZ5H/7D6V2n9R8Iq7DtdID6aV/jOOpzgpdI8HPNQ=" options:0];
+    if (sig.length != 64 || spki.length < 32) return NO;
+    NSMutableData *sm = [NSMutableData dataWithData:sig], *m = [NSMutableData dataWithLength:body.length + 64];
+    [sm appendData:body];
+    unsigned long long mlen = 0;
+    return crypto_sign_ed25519_tweet_open(m.mutableBytes, &mlen, sm.bytes, sm.length, (const unsigned char *)spki.bytes + spki.length - 32) == 0;
+}
+static NSString *patch_sha256(NSString *path) {
+    FILE *f = fopen(path.fileSystemRepresentation, "rb");
+    if (!f) return nil;
+    CC_SHA256_CTX c;
+    CC_SHA256_Init(&c);
+    static const size_t N = 1 << 16;
+    unsigned char *buf = malloc(N), d[CC_SHA256_DIGEST_LENGTH];
+    for (size_t n; (n = fread(buf, 1, N, f)) > 0; ) CC_SHA256_Update(&c, buf, (CC_LONG)n);
+    BOOL bad = ferror(f);
+    fclose(f); free(buf);
+    CC_SHA256_Final(d, &c);
+    if (bad) return nil;
+    NSMutableString *s = [NSMutableString stringWithCapacity:64];
+    for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) [s appendFormat:@"%02x", d[i]];
+    return s;
+}
+static NSURLSession *patch_session(void) {
+    static NSURLSession *s; static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSURLSessionConfiguration *c = NSURLSessionConfiguration.ephemeralSessionConfiguration;      // no cache
+        c.HTTPMaximumConnectionsPerHost = 4;
+        s = [NSURLSession sessionWithConfiguration:c];
+    });
+    return s;
+}
+static NSData *patch_get(NSString *url, NSTimeInterval timeout) {
+    for (int i = 1; i <= 3; i++) {
+        NSMutableURLRequest *rq = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
+        rq.timeoutInterval = timeout;
+        dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+        __block NSData *got = nil; __block long code = 0;
+        [[patch_session() dataTaskWithRequest:rq completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+            got = d; code = ((NSHTTPURLResponse *)r).statusCode; dispatch_semaphore_signal(sem); }] resume];
+        dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+        if (code == 200 && got) return got;
+        [NSThread sleepForTimeInterval:1.5 * i];
+    }
+    return nil;
+}
+// an object to `part`, checked against size + sha256
+static BOOL patch_download(NSString *url, NSString *part, unsigned long long size, NSString *sha) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    for (int i = 1; i <= 3; i++) {
+        NSMutableURLRequest *rq = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
+        rq.timeoutInterval = 120;
+        dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+        __block BOOL moved = NO;
+        [[patch_session() downloadTaskWithRequest:rq completionHandler:^(NSURL *loc, NSURLResponse *r, NSError *e) {
+            if (loc && ((NSHTTPURLResponse *)r).statusCode == 200) {          // the temporary file is gone after this block
+                [fm removeItemAtPath:part error:nil];
+                moved = [fm moveItemAtPath:loc.path toPath:part error:nil];
+            }
+            dispatch_semaphore_signal(sem); }] resume];
+        dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+        if (moved && [[fm attributesOfItemAtPath:part error:nil] fileSize] == size && [sha isEqualToString:patch_sha256(part) ?: @""]) return YES;
+        [fm removeItemAtPath:part error:nil];
+        [NSThread sleepForTimeInterval:1.5 * i];
+    }
+    return NO;
+}
+// the file a manifest path names: each part matched ignoring case against what is already there (nil: not a safe path)
+static NSString *patch_target(NSString *game, NSString *rel, NSMutableDictionary *dirs) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *cur = game;
+    for (NSString *part in [rel componentsSeparatedByString:@"/"]) {
+        if (!part.length || [part isEqualToString:@"."] || [part isEqualToString:@".."]) return nil;
+        NSString *exact = [cur stringByAppendingPathComponent:part];
+        if (![fm fileExistsAtPath:exact]) {
+            NSArray *names = dirs[cur];
+            if (!names) dirs[cur] = names = [fm contentsOfDirectoryAtPath:cur error:nil] ?: @[];
+            for (NSString *n in names) if ([n caseInsensitiveCompare:part] == NSOrderedSame) { exact = [cur stringByAppendingPathComponent:n]; break; }
+        }
+        cur = exact;
+    }
+    return cur;
+}
+static BOOL patch_skipped(NSString *rel) { return [rel hasPrefix:@"Launcher/"] || [rel hasPrefix:@"LegacyUI/"] || [rel.lowercaseString hasSuffix:@".exe"]; }
+static NSDictionary *patch_entry(NSString *f, NSString *sha) {
+    NSDictionary *a = [NSFileManager.defaultManager attributesOfItemAtPath:f error:nil];
+    return @{@"size": @(a.fileSize), @"mtime": @((long long)a.fileModificationDate.timeIntervalSince1970), @"sha256": sha};
+}
+// -> current | updated | partial (*failed files did not download) | offline | refused | full (no room: *failed = MB needed)
+static NSString *patch_from(NSString *base, NSString *game, BOOL zh, void (^say)(NSString *), NSUInteger *failed) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    say(zh ? @"正在检查更新..." : @"Checking for updates...");
+    NSString *statef = [game stringByAppendingPathComponent:@"patchstate.json"];
+    NSData *sd = [NSData dataWithContentsOfFile:statef];
+    NSDictionary *state = sd ? [NSJSONSerialization JSONObjectWithData:sd options:0 error:nil] : nil;
+    if (![state isKindOfClass:NSDictionary.class]) state = @{};
+    NSDictionary *known = [state[@"files"] isKindOfClass:NSDictionary.class] ? state[@"files"] : @{};
+    NSData *m5 = patch_get([base stringByAppendingString:@"/manifest.md5"], 8);
+    if (!m5) return @"offline";
+    NSString *md5 = [[[NSString alloc] initWithData:m5 encoding:NSISOLatin1StringEncoding] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSMutableDictionary *dirs = [NSMutableDictionary dictionary];
+    if (md5.length && [md5 isEqual:state[@"manifestMd5"]] && known.count) {       // nothing new, if every file is still there
+        BOOL intact = YES;
+        for (NSString *rel in known) {
+            NSString *f = patch_target(game, rel, dirs);
+            if (!f) continue;
+            NSDictionary *a = [fm attributesOfItemAtPath:f error:nil];
+            if (![a.fileType isEqualToString:NSFileTypeRegular] || a.fileSize != [known[rel][@"size"] unsignedLongLongValue]) { intact = NO; break; }
+        }
+        if (intact) return @"current";
+    }
+    NSData *body = patch_get([base stringByAppendingString:@"/manifest.json"], 120), *sig = body ? patch_get([base stringByAppendingString:@"/manifest.json.sig"], 20) : nil;
+    if (!body || !sig) return @"offline";
+    if (!patch_signed(body, sig)) return @"refused";
+    NSDictionary *man = [NSJSONSerialization JSONObjectWithData:body options:0 error:nil];
+    NSDictionary *files = [man isKindOfClass:NSDictionary.class] ? man[@"files"] : nil;
+    if (![files isKindOfClass:NSDictionary.class]) return @"refused";
+    if ([man[@"time"] longLongValue] < [state[@"time"] longLongValue]) return @"refused";       // an older patch: rollback
+    NSMutableDictionary *next = [NSMutableDictionary dictionary];
+    NSMutableArray *todo = [NSMutableArray array];
+    NSCharacterSet *nothex = [NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"].invertedSet;
+    unsigned long long total = 0;
+    NSUInteger i = 0, n = files.count;
+    for (NSString *rel in files) {
+        if (i++ % 200 == 0) say([NSString stringWithFormat:zh ? @"正在检查游戏文件 (%lu%%)" : @"Checking game files (%lu%%)", (unsigned long)(i * 100 / n)]);
+        NSDictionary *want = files[rel];
+        NSString *sha = [want isKindOfClass:NSDictionary.class] ? want[@"sha256"] : nil, *f = patch_target(game, rel, dirs);
+        if (!f || patch_skipped(rel) || ![sha isKindOfClass:NSString.class] || sha.length != 64 || [sha rangeOfCharacterFromSet:nothex].location != NSNotFound) continue;
+        unsigned long long size = [want[@"size"] unsignedLongLongValue];
+        NSDictionary *a = [fm attributesOfItemAtPath:f error:nil];
+        BOOL isfile = [a.fileType isEqualToString:NSFileTypeRegular];
+        if (isfile && [rel.lowercaseString hasSuffix:@"data/config/shopconfig.xml"]) continue;       // shop_sync's
+        NSString *have = nil;
+        if (isfile && a.fileSize == size) {
+            NSDictionary *k = known[rel];
+            have = k && [k[@"size"] unsignedLongLongValue] == size && [k[@"mtime"] longLongValue] == (long long)a.fileModificationDate.timeIntervalSince1970
+                ? k[@"sha256"] : patch_sha256(f);
+        }
+        if ([sha isEqual:have]) next[rel] = patch_entry(f, sha);
+        else { [todo addObject:@[rel, f, sha, @(size)]]; total += size; }
+    }
+    unsigned long long room = [[fm attributesOfFileSystemForPath:game error:nil][NSFileSystemFreeSize] unsignedLongLongValue];
+    if (room && total + (200ull << 20) > room) { *failed = (NSUInteger)((total + (200ull << 20)) >> 20); return @"full"; }
+    NSLock *lk = [[NSLock alloc] init];
+    dispatch_semaphore_t slots = dispatch_semaphore_create(4);
+    dispatch_group_t grp = dispatch_group_create();
+    __block unsigned long long got = 0;
+    __block NSUInteger done = 0, bad = 0;
+    for (NSArray *t in todo) {
+        dispatch_semaphore_wait(slots, DISPATCH_TIME_FOREVER);
+        dispatch_group_async(grp, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSString *rel = t[0], *f = t[1], *sha = t[2], *part = [f stringByAppendingString:@".ckpart"];
+            [fm createDirectoryAtPath:f.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
+            BOOL ok = patch_download([NSString stringWithFormat:@"%@/objects/%@", base, sha], part, [t[3] unsignedLongLongValue], sha);
+            if (ok) { [fm removeItemAtPath:f error:nil]; ok = [fm moveItemAtPath:part toPath:f error:nil]; }
+            if (!ok) [fm removeItemAtPath:part error:nil];
+            [lk lock];
+            if (ok) { next[rel] = patch_entry(f, sha); got += [t[3] unsignedLongLongValue]; } else bad++;
+            done++;
+            NSString *line = [NSString stringWithFormat:zh ? @"正在下载更新  %lu / %lu 个文件  (%.0f / %.0f MB)" : @"Downloading update  %lu / %lu files  (%.0f / %.0f MB)",
+                              (unsigned long)done, (unsigned long)todo.count, got / 1048576.0, total / 1048576.0];
+            [lk unlock];
+            say(line);
+            dispatch_semaphore_signal(slots);
+        });
+    }
+    dispatch_group_wait(grp, DISPATCH_TIME_FOREVER);
+    BOOL ok = bad == 0;
+    NSMutableDictionary *st = [NSMutableDictionary dictionary];
+    if (ok) { st[@"files"] = next; st[@"manifestMd5"] = md5; st[@"time"] = @([man[@"time"] longLongValue]); if (man[@"version"]) st[@"version"] = man[@"version"]; }
+    else {                                           // keep what is known; the failed ones are fetched next time
+        NSMutableDictionary *all = [known mutableCopy];
+        [all addEntriesFromDictionary:next];
+        [st addEntriesFromDictionary:state];
+        st[@"files"] = all;
+    }
+    [[NSJSONSerialization dataWithJSONObject:st options:0 error:nil] writeToFile:statef atomically:YES];
+    *failed = bad;
+    return !ok ? @"partial" : todo.count ? @"updated" : @"current";
+}
+// nil = play; else why not (no game files to play with). The picked server's /patch first, then the other.
+static NSString *patch_game(NSString *game, int srv, BOOL zh, void (^say)(NSString *)) {
+    NSString *status = @"offline";
+    NSUInteger failed = 0;
+    for (int i = 0; i < 2; i++) {
+        status = patch_from([NSString stringWithFormat:@"http://%@:6912/patch", HOSTS[i ? 1 - srv : srv]], game, zh, say, &failed);
+        if ([status isEqualToString:@"current"] || [status isEqualToString:@"updated"]) return nil;
+        if ([status isEqualToString:@"full"]) break;
+    }
+    // offline, refused or some files failed: play what is there (one damaged file on the server must not lock every
+    // phone out; the failed files are fetched at the next Play)
+    if (![status isEqualToString:@"full"] && [NSFileManager.defaultManager fileExistsAtPath:[game stringByAppendingPathComponent:@"data"]]) return nil;
+    if ([status isEqualToString:@"full"])
+        return [NSString stringWithFormat:zh ? @"存储空间不足：游戏更新需要 %.1f GB。" : @"Not enough free space: the game update needs %.1f GB.", failed / 1024.0];
+    if ([status isEqualToString:@"partial"])
+        return [NSString stringWithFormat:zh ? @"%lu 个游戏文件下载失败，请再次点击开始。" : @"%lu game files did not download. Press Play to try again.", (unsigned long)failed];
+    if ([status isEqualToString:@"refused"]) return zh ? @"更新被拒绝（不是 Crazy Kart Legacy 的签名）。" : @"The update was refused (it is not signed by Crazy Kart Legacy).";
+    return zh ? @"无法连接更新服务器，请检查网络后再次点击开始。" : @"Cannot reach the update servers. Check your internet and press Play again.";
 }
 
 // ---- keyboards and controllers: bindings + chat macros (Controls.java on Android, same prefs names and file). Each game
@@ -2142,6 +2358,7 @@ static NSArray *theme_colours(NSString *theme) {        // accent, band (the lau
     self.srv = (int)MAX(0, MIN(1, [self.prefs integerForKey:@"server"]));
     self.sessionKey = @""; self.sessionSrv = -1;
     self.rememberOn = [self.prefs objectForKey:@"remember"] ? [self.prefs boolForKey:@"remember"] : YES;
+    [self checkAppUpdate];
     NSArray *th = theme_colours([self.prefs stringForKey:@"theme"] ?: @"sky");
     self.base = [th[0] unsignedIntValue]; self.accent = [th[1] unsignedIntValue];
     [self build];
@@ -2714,16 +2931,36 @@ static BOOL g_crash_sending;
     [self.prefs setBool:k == 1 forKey:@"touchmobile"];
     [self closeOverlay];
     hud_opacity_set(k == 2 ? 0 : 0.6f);
-    if (k == 2) { [self showKeyboardNote]; return; }
+    if (k == 2) { [self showNote:[self t:@"On-screen controls are hidden for keyboard / controller. Change it in Settings › Controls."
+                                   zh:@"已为键盘 / 手柄隐藏屏幕按键。可以在 设置 › 按键 中更改。"]]; return; }
     HudEditorVC *vc = [[HudEditorVC alloc] init];
     vc.mode = type; vc.first = YES;
     vc.modalPresentationStyle = UIModalPresentationFullScreen;
     [self presentViewController:vc animated:YES completion:nil];
 }
-- (void)showKeyboardNote {
+// A newer .ipa in the sideload source (ios/apps.json on India, AltStore format): game files update by themselves
+// (patch_game), the app itself only through LiveContainer / SideStore -- a note says so. No source = no note.
+- (void)checkAppUpdate {
     __weak LoginVC *w = self;
-    UILabel *m = ck_label([self t:@"On-screen controls are hidden for keyboard / controller. Change it in Settings › Controls."
-                               zh:@"已为键盘 / 手柄隐藏屏幕按键。可以在 设置 › 按键 中更改。"], f_body(14, UIFontWeightBold), 0xFFFFFF);
+    NSURL *u = [NSURL URLWithString:@"https://api-in.crazykartlegacy.com/ios/apps.json"];
+    [[NSURLSession.sharedSession dataTaskWithURL:u completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+        NSDictionary *j = d && ((NSHTTPURLResponse *)r).statusCode == 200 ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+        NSArray *apps = [j isKindOfClass:NSDictionary.class] ? j[@"apps"] : nil;
+        NSDictionary *app = [apps isKindOfClass:NSArray.class] ? apps.firstObject : nil;
+        NSArray *vs = [app isKindOfClass:NSDictionary.class] ? app[@"versions"] : nil;
+        NSDictionary *v = [vs isKindOfClass:NSArray.class] ? vs.firstObject : nil;
+        if (![v isKindOfClass:NSDictionary.class]) return;
+        NSInteger newest = [[v[@"buildVersion"] description] integerValue], mine = [[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"] integerValue];
+        if (newest <= mine) return;
+        NSString *name = [v[@"version"] description] ?: @"";
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [w showNote:[NSString stringWithFormat:[w t:@"A new app version (%@) is out. Update Crazy Kart Legacy in LiveContainer / SideStore." zh:@"新版本 (%@) 已发布，请在 LiveContainer / SideStore 中更新 Crazy Kart Legacy。"], name]];
+        });
+    }] resume];
+}
+- (void)showNote:(NSString *)text {
+    __weak LoginVC *w = self;
+    UILabel *m = ck_label(text, f_body(14, UIFontWeightBold), 0xFFFFFF);
     m.numberOfLines = 0;
     CKButton *x = ck_button(^(CKButton *b) { [w.note removeFromSuperview]; w.note = nil; });
     [x setImage:ck_icon(IC_CLOSE, 0xFFFFFF, 16) forState:UIControlStateNormal];
@@ -2770,11 +3007,12 @@ static BOOL g_crash_sending;
         NSFileManager *fm = NSFileManager.defaultManager;
         NSString *game = [docs() stringByAppendingPathComponent:@"game"];
         // the game files ship inside the app: copied once (APFS clones them: instant, no extra space)
-        if (![fm fileExistsAtPath:[game stringByAppendingPathComponent:@"data"]]) {
+        // (a LEAN=1 build has no gamedata folder: the patcher below downloads the files)
+        NSString *src = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"gamedata"];
+        [fm createDirectoryAtPath:game withIntermediateDirectories:YES attributes:nil error:nil];
+        if (![fm fileExistsAtPath:[game stringByAppendingPathComponent:@"data"]] && [fm fileExistsAtPath:src]) {
             [self say:@"Preparing the game files (first start only)..." error:NO];
-            NSString *src = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"gamedata"];
             NSError *e = nil;
-            [fm createDirectoryAtPath:game withIntermediateDirectories:YES attributes:nil error:nil];
             for (NSString *item in [fm contentsOfDirectoryAtPath:src error:nil]) {     // item by item: a saved hud_layout.txt stays
                 NSString *to = [game stringByAppendingPathComponent:item];
                 [fm removeItemAtPath:to error:nil];
@@ -2783,6 +3021,8 @@ static BOOL g_crash_sending;
                 }
             }
         }
+        NSString *stop = patch_game(game, srv, zh, ^(NSString *t) { [self say:t error:NO]; });
+        if (stop) { [self fail:stop badLogin:NO]; return; }
         // the phone's settings file (the patch leaves UserSetting.bin out): windowed 1280x720 (0x04 = 0, 0x10 = 4)
         NSString *usf = [game stringByAppendingPathComponent:@"UserSetting.bin"];
         NSMutableData *us = [NSMutableData dataWithContentsOfFile:usf] ?: [NSMutableData dataWithContentsOfFile:[bundle_image() stringByAppendingPathComponent:@"UserSetting.bin"]];

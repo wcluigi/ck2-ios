@@ -23,6 +23,7 @@ RT="core heap plat loader main fmt gbk_table hle_kernel32 hle_msvcrt hle_user32 
     native_rw hle_gdi text touch_ui input hud ui_bridge etc2 d3d9 gpu_wgpu"
 for f in $RT; do $CC $CFLAGS -c runtime/mobile/$f.c -o $O/rt_$f.o; done
 $CC $CFLAGS -fobjc-arc -c ios/plat_ios.m -o $O/plat_ios.o
+$CC $CFLAGS -c third_party/tweetnacl/tweetnacl.c -o $O/tweetnacl.o      # Ed25519 check of the signed patch (plat_ios.m patch_signed)
 APP=build/ios/Payload/CK2.app
 rm -rf build/ios/Payload && mkdir -p $APP/image
 $CC -arch arm64 -isysroot $SDK -miphoneos-version-min=14.0 -o $APP/CK2 $O/*.o "$LIB" -dead_strip \
@@ -41,4 +42,9 @@ mkdir -p $APP/gamedata
 unzip -q "$GAMEDATA" -d $APP/gamedata
 # ad-hoc signature carrying the entitlements (sideloaders re-sign and keep what the Apple ID may have)
 codesign -f -s - --entitlements ios/ck2.entitlements $APP
-cd build/ios && rm -f CrazyKartLegacy-iOS.ipa && zip -qry -1 CrazyKartLegacy-iOS.ipa Payload && ls -la CrazyKartLegacy-iOS.ipa
+cd build/ios && rm -f CrazyKartLegacy-iOS.ipa CrazyKartLegacy-iOS-lean.ipa && zip -qry -1 CrazyKartLegacy-iOS.ipa Payload && ls -la CrazyKartLegacy-iOS.ipa
+# the same app without the game data (4 Dec 2026): the small update for phones that already have the files; on a new
+# install its patcher downloads them all (~1 GB) from the patch servers
+rm -rf Payload/CK2.app/gamedata
+codesign -f -s - --entitlements ../../ios/ck2.entitlements Payload/CK2.app
+zip -qry -9 CrazyKartLegacy-iOS-lean.ipa Payload && ls -la CrazyKartLegacy-iOS-lean.ipa
