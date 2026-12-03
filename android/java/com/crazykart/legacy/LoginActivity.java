@@ -675,7 +675,9 @@ public class LoginActivity extends Activity {
         byte[] ib = readAll(inf);
         try {
             FileOutputStream o = new FileOutputStream(inf);
-            o.write(iniSet(ib == null ? "" : new String(ib, StandardCharsets.UTF_8), "Language", cn ? 1 : 0).getBytes(StandardCharsets.UTF_8));
+            String n = iniSet(ib == null ? "" : new String(ib, StandardCharsets.UTF_8), "Language", cn ? 1 : 0);
+            if (cn) { n = iniSet(n, "LegacyUI", 0); prefs.edit().putInt("legacyui", 0).apply(); }      // Chinese: the default look only
+            o.write(n.getBytes(StandardCharsets.UTF_8));
             o.close();
         } catch (Exception ignored) { }
         if (cn != zh) recreate();                                      // onCreate then asks the control type
@@ -825,6 +827,7 @@ public class LoginActivity extends Activity {
     static class Opts {
         boolean wide = true, effects = true, lean, etc2, acc = true, music = true, sfx = true;
         int scale = 100, detail, fps, musicVol = 7, sfxVol = 7, voiceVol = 100, micVol = 100;
+        int ui;                                           // the game's look: 0 = Default, 1 = Classic blue (CrazyKart.ini LegacyUI, as the PC launcher)
         String ping = "room,race", noise = "ai", ctl = "classic";
         float opacity = 0.6f, gamma = 1f;
         String[] macros = new String[Controls.MACROS];
@@ -887,6 +890,7 @@ public class LoginActivity extends Activity {
     Opts loadOpts() {
         Opts o = new Opts();
         o.wide = prefs.getBoolean("wide", true); o.scale = prefs.getInt("scale", 100);
+        o.ui = prefs.getInt("legacyui", 0);
         o.effects = prefs.getBoolean("effects", true); o.lean = prefs.getBoolean("lean", false); o.etc2 = prefs.getBoolean("etc2", lowMem());
         o.acc = prefs.getBoolean("accessories", true); o.ping = prefs.getString("ping", "room,race");
         o.noise = prefs.getString("noise", "ai"); o.voiceVol = prefs.getInt("voicevol", 100); o.micVol = prefs.getInt("micvol", 100);
@@ -911,6 +915,15 @@ public class LoginActivity extends Activity {
 
     void saveOpts() {
         Opts o = opts;
+        // Interface (4 Dec 2026, the user: Classic blue on phones "the same way as pc, only shows when english ui is
+        // chosen"): the Chinese game has no blue look. A new look: the HUD layout editor's pictures of the old one go
+        // (the game takes them again in the next race, hud.c).
+        int ui = zh ? 0 : o.ui;
+        if (ui != prefs.getInt("legacyui", 0)) {
+            File[] shots = new File(new File(getExternalFilesDir(null), "game"), "hudshots").listFiles();
+            if (shots != null) for (File sf : shots) sf.delete();
+        }
+        prefs.edit().putInt("legacyui", ui).apply();
         prefs.edit().putBoolean("wide", o.wide).putInt("scale", o.scale).putBoolean("effects", o.effects).putBoolean("lean", o.lean)
                 .putBoolean("etc2", o.etc2).putBoolean("vsync", FPS[o.fps] == 0).putBoolean("accessories", o.acc).putString("ping", o.ping)
                 .putString("noise", o.noise).putInt("voicevol", o.voiceVol).putInt("micvol", o.micVol)
@@ -939,6 +952,7 @@ public class LoginActivity extends Activity {
             String n = iniSet(ib == null ? "" : new String(ib, StandardCharsets.UTF_8), "VSync", FPS[o.fps] == 0 ? 1 : 0);
             n = iniSet(n, "MaxFps", FPS[o.fps]);
             n = iniSet(n, "HighRefresh", 1);
+            n = iniSet(n, "LegacyUI", ui);
             FileOutputStream f = new FileOutputStream(inf); f.write(n.getBytes(StandardCharsets.UTF_8)); f.close();
         } catch (Exception e) {
             android.widget.Toast.makeText(this, t("Could not save the settings (", "无法保存设置（") + e.getMessage() + t(")", "）"), android.widget.Toast.LENGTH_LONG).show();
@@ -1069,6 +1083,7 @@ public class LoginActivity extends Activity {
         final Opts o = opts;
         switch (tab) {
             case "display":
+                if (!zh) row(c, "Interface", pills(new String[]{"Default", "Classic blue"}, o.ui == 1 ? 1 : 0, new Pick() { public void on(int i) { o.ui = i; } }));
                 row(c, t("Screen", "画面"), pills(new String[]{t("Fill screen", "全屏"), t("16:9 with bars", "16:9 黑边")}, o.wide ? 0 : 1, new Pick() { public void on(int i) { o.wide = i == 0; } }));
                 row(c, t("Render quality", "渲染质量"), slider(50, 100, 5, o.scale, null, null,
                         new Fmt() { public String of(int v) { return v + "%" + (v == 100 ? t("  (full)", "  （原画）") : ""); } }, new Pick() { public void on(int v) { o.scale = v; } }));

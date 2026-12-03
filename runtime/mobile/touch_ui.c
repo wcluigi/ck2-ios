@@ -341,7 +341,52 @@ static float shape_sd(int shape, float x, float y, float asp) {
     return (in < 0 ? in : 0) + sqrtf(ox * ox + oy * oy) - r;
 }
 static GpuTex *g_item_blank[2], *g_art_on[NB];
+// The look that is on: 1 = Classic blue ([Option] LegacyUI in CrazyKart.ini, the launcher's Settings > Interface). The
+// buttons follow it (4 Dec 2026, the user: "match the buttons design on classic UI"): the blue game's glossy blue
+// button with its light edge, orange when pressed (its selected tab), in place of chrome / black / red.
+static int classic_look(void) {
+    static int v = -1;
+    if (v >= 0) return v;
+    v = 0;
+    char p[600], line[200];
+    snprintf(p, sizeof p, "%s/CrazyKart.ini", g_game_dir);
+    FILE *f = fopen(p, "r");
+    while (f && fgets(line, sizeof line, f)) if (!strncmp(line, "LegacyUI=", 9)) v = line[9] >= '1' && line[9] <= '9';
+    if (f) fclose(f);
+    const char *e = getenv("CK_LOOK");                                           // testing: CK_LOOK=classic / default
+    if (e) v = !strcmp(e, "classic");
+    return v;
+}
+static u32 *paint_pixels(int i, int blank, int on, int classic);
 static GpuTex *paint_art(int i, int blank, int on) {
+    u32 *px = paint_pixels(i, blank, on, classic_look());
+    GTexDesc td = {PART, PART, 1, 0, 0, 21};
+    GpuTex *t = gpu_tex_create(&td);
+    gpu_tex_upload(t, 0, 0, 0, PART, PART, px, PART);
+    free(px);
+    return t;
+}
+// The pictures the launchers' HUD layout editors show (assets touch_<name>.png / touch_<name>_classic.png): written by
+// the desktop bench with CK_ARTDUMP=<folder> (<u32 w><u32 h><u32 height per mille of width> + RGBA), made into PNGs
+// by hand. Run again whenever the buttons' look changes.
+static void art_dump(void) {
+    const char *dir = getenv("CK_ARTDUMP");
+    static int done;
+    if (!dir || done) return;
+    done = 1;
+    for (int c = 0; c < 2; c++)
+        for (int i = 0; i < NB; i++) {
+            char p[700];
+            snprintf(p, sizeof p, "%s/%s%s.rgba", dir, g_names[i], c ? "_classic" : "");
+            FILE *f = fopen(p, "wb");
+            if (!f) continue;
+            u32 *px = paint_pixels(i, 0, 0, c), hdr[3] = {PART, PART, (u32)(g_tall[i] * 1000 + 0.5f)};
+            fwrite(hdr, 4, 3, f); fwrite(px, 4, PART * PART, f);
+            fclose(f); free(px);
+        }
+    rt_log("touch: button pictures written to %s\n", dir);
+}
+static u32 *paint_pixels(int i, int blank, int on, int classic) {
     const float c0 = PART / 2.0f, R = c0 - 2, e1 = R * 0.075f, e2 = e1 + R * 0.022f, u = R * 0.54f;
     int sym_id = g_symbol[i], shape = g_shape[i], gold = i == B_ITEM;
     float sx = shape == S_PILL_L ? -0.08f : shape == S_PILL_R ? 0.08f : 0;      // the arrows sit a little to the round end
@@ -353,25 +398,29 @@ static GpuTex *paint_art(int i, int blank, int on) {
             float m = -shape_sd(shape, dx / R, dy / R, asp) * R;                // > 0 inside, pixels from the edge
             float ty = (dy + R * asp) / (2 * R * asp);                          // 0 top .. 1 bottom
             float acc[4] = {0, 0, 0, 0};
-            over(acc, 0x000000, clampf(m + 1.5f, 0, 1) * 0.55f);                // a dark line around the whole button
-            // the edge: chrome (light above, dark below) or the item frame's gold
-            u32 edge = gold ? lerp_rgb(0xffe889, 0xa86400, ty) : lerp_rgb(0xf4f6fa, 0x4d525e, ty);
+            over(acc, classic ? 0x06225e : 0x000000, clampf(m + 1.5f, 0, 1) * 0.55f);   // a dark line around the whole button
+            // the edge: chrome (light above, dark below) / the blue look's pale blue, or the item frame's gold
+            u32 edge = gold ? lerp_rgb(0xffe889, 0xa86400, ty) : classic ? lerp_rgb(0xf2fbff, 0x5fa8ee, ty) : lerp_rgb(0xf4f6fa, 0x4d525e, ty);
             over(acc, edge, clampf(m + 0.5f, 0, 1));
-            over(acc, 0x050506, clampf(m - e1 + 0.5f, 0, 1));                   // the thin black line inside it
+            over(acc, classic ? 0x083a9a : 0x050506, clampf(m - e1 + 0.5f, 0, 1));      // the thin dark line inside it
             // the body: the lighter glossy top half over black; pressed = the game's red selected button
             float in = clampf(m - e2 + 0.5f, 0, 1);
             float split = -R * asp * 0.08f + R * 0.1f * (dx / R) * (dx / R);    // the gloss line, a shallow curve
             float top = clampf(split - dy + 0.5f, 0, 1);
             u32 up = on ? lerp_rgb(0xff5a4e, 0xd81a22, clampf(ty * 2, 0, 1)) : lerp_rgb(0x6a6d76, 0x2b2d33, clampf(ty * 2, 0, 1));
             u32 lo = on ? lerp_rgb(0x8a0a10, 0xc4161e, clampf(ty * 2 - 1, 0, 1)) : lerp_rgb(0x050506, 0x17181c, clampf(ty * 2 - 1, 0, 1));
+            if (classic) {                                                      // glossy blue; pressed = its orange tab
+                up = on ? lerp_rgb(0xffd27a, 0xffa01e, clampf(ty * 2, 0, 1)) : lerp_rgb(0xa6e2ff, 0x3aa0f6, clampf(ty * 2, 0, 1));
+                lo = on ? lerp_rgb(0xf07800, 0xff9a1a, clampf(ty * 2 - 1, 0, 1)) : lerp_rgb(0x0d63dc, 0x2d8cf4, clampf(ty * 2 - 1, 0, 1));
+            }
             over(acc, lo, in);
             over(acc, up, in * top);
             // red light along the bottom, inside the edge (the menu buttons' underline); brighter when pressed
             float low = clampf((dy - R * asp * 0.25f) / (R * asp * 0.6f), 0, 1), near = clampf(1 - (m - e2) / (R * 0.16f), 0, 1);
-            over(acc, on ? 0xff9a8a : 0xd0161e, in * low * near * near * (on ? 0.55f : 0.7f));
+            over(acc, classic ? (on ? 0xfff0b0 : 0x9fe6ff) : on ? 0xff9a8a : 0xd0161e, in * low * near * near * (on ? 0.55f : classic ? 0.6f : 0.7f));
             if (!blank) {                                                       // the symbol: white, a black outline
                 float ix = dx / u - sx / 0.54f, iy = dy / u, sd = icon_sd(sym_id, ix, iy) * u;
-                over(acc, 0x000000, clampf(R * 0.035f - sd + 0.5f, 0, 1) * 0.85f);
+                over(acc, classic ? (on ? 0x8a3c00 : 0x06308a) : 0x000000, clampf(R * 0.035f - sd + 0.5f, 0, 1) * 0.85f);
                 over(acc, lerp_rgb(0xffffff, 0xc9ced8, clampf((dy + u * 0.7f) / (u * 1.4f), 0, 1)), clampf(-sd + 0.5f, 0, 1));
             }
             u32 a = (u32)(acc[3] * 255 + 0.5f), rgb = 0;
@@ -379,11 +428,7 @@ static GpuTex *paint_art(int i, int blank, int on) {
                 for (int k = 0; k < 3; k++) rgb |= (u32)clampf(acc[k] / acc[3] * 255 + 0.5f, 0, 255) << (8 * k);     // RGBA8, red low
             px[y * PART + x] = a << 24 | rgb;
         }
-    GTexDesc td = {PART, PART, 1, 0, 0, 21};
-    GpuTex *t = gpu_tex_create(&td);
-    gpu_tex_upload(t, 0, 0, 0, PART, PART, px, PART);
-    free(px);
-    return t;
+    return px;
 }
 static int g_own[NB];                    // the player's own picture is on this button (no pressed picture then)
 static GpuTex *button_art(int i) {
@@ -420,6 +465,7 @@ void tui_draw_pointer(float x, float y) {
 }
 // Called at Present with the back buffer as the target.
 void tui_draw(void) {
+    art_dump();
     if (!tui_active()) return;
     float a = clampf(hud_touch_opacity() / 0.6f * 0.8f, 0, 1);     // the editor's opacity; 0.6 (default) = 80 %
     for (int i = 0; i < NB; i++) {

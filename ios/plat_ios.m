@@ -1358,7 +1358,12 @@ static UIImage *icon_cut(UIImage *src) {
     for (HudElem *e in vc.elems) {
         CGRect r = [self rect:e];
         UIBezierPath *shape = e.touch ? [UIBezierPath bezierPathWithOvalInRect:r] : [UIBezierPath bezierPathWithRoundedRect:r cornerRadius:4];
-        if (e.pic) [e.pic drawInRect:r blendMode:kCGBlendModeNormal alpha:e.touch ? MIN(1, vc.opacity / 0.6 * 0.8) : 1];
+        CGRect pr = r;
+        if (e.touch && e.pic.size.width > 0) {                     // steering and the pedals are taller than their circle
+            CGFloat hh = r.size.width * e.pic.size.height / e.pic.size.width;
+            pr = CGRectMake(r.origin.x, CGRectGetMidY(r) - hh / 2, r.size.width, hh);
+        }
+        if (e.pic) [e.pic drawInRect:pr blendMode:kCGBlendModeNormal alpha:e.touch ? MIN(1, vc.opacity / 0.6 * 0.8) : 1];
         else { [[UIColor colorWithWhite:1 alpha:0.08] setFill]; [shape fill]; }
         if (e == vc.active) { [rgb(C_YELLOW) setStroke]; shape.lineWidth = 3; [shape stroke]; }
         else if (!e.touch || vc.opacity < 0.05) {                  // HUD boxes, and invisible buttons: a dashed outline
@@ -1436,7 +1441,13 @@ static NSDictionary *hud_zh(void) {
 @implementation HudEditorVC
 - (NSString *)t:(NSString *)en zh:(NSString *)zh { return self.zh ? zh : en; }
 - (NSString *)layoutPath { return [[docs() stringByAppendingPathComponent:@"game"] stringByAppendingPathComponent:@"hud_layout.txt"]; }
-- (UIImage *)bundlePic:(NSString *)name { return [UIImage imageWithContentsOfFile:[bundle_image() stringByAppendingPathComponent:[name stringByAppendingString:@".png"]]]; }
+// the button as touch_ui.c paints it for the look that is on (Settings > Interface; pictures written by the bench)
+- (UIImage *)bundlePic:(NSString *)name {
+    UIImage *im = nil;
+    if ([NSUserDefaults.standardUserDefaults integerForKey:@"legacyui"] == 1)
+        im = [UIImage imageWithContentsOfFile:[bundle_image() stringByAppendingPathComponent:[name stringByAppendingString:@"_classic.png"]]];
+    return im ?: [UIImage imageWithContentsOfFile:[bundle_image() stringByAppendingPathComponent:[name stringByAppendingString:@".png"]]];
+}
 - (void)load {
     self.elems = [NSMutableArray array];
     self.icons = [NSMutableDictionary dictionary];
@@ -1969,6 +1980,8 @@ static UIImage *gamma_img(UIImage *src, float g) {
     __weak SettingsVC *w = self;
     NSString *tab = self.tab;
     if ([tab isEqualToString:@"display"]) {
+        // Interface (4 Dec 2026, the user: Classic blue on phones "the same way as pc, only shows when english ui is chosen")
+        if (!self.zh) [self row:@"Interface" control:[self pills:@[@"Default", @"Classic blue"] key:@"legacyui" values:@[@0, @1]]];
         [self row:[self t:@"Screen" zh:@"画面"] control:[self pills:@[[self t:@"Fill screen" zh:@"全屏"], [self t:@"16:9 with bars" zh:@"16:9 黑边"]] key:@"wide" values:@[@YES, @NO]]];
         [self row:[self t:@"Render quality" zh:@"渲染质量"] control:[self slider:50 hi:100 step:5 key:@"scale" low:nil high:nil fmt:^NSString *(float v) {
             return [NSString stringWithFormat:@"%d%%%@", (int)v, (int)v == 100 ? [w t:@"  (full)" zh:@"  （原画）"] : @""]; }]];
@@ -2892,6 +2905,14 @@ static BOOL g_crash_sending;
         if ([gd objectForKey:@"fps"]) { ini = ini_set(ini, @"VSync", capfps == 0); ini = ini_set(ini, @"MaxFps", capfps); ini = ini_set(ini, @"HighRefresh", 1); }
         else if (![ini containsString:@"VSync="]) { ini = ini_set(ini, @"VSync", 1); ini = ini_set(ini, @"MaxFps", 0); ini = ini_set(ini, @"HighRefresh", 1); }
         ini = ini_set(ini, @"Language", zh ? 1 : 0);
+        // the game's look: 0 = Default, 1 = Classic blue (Chinese: default only). A new look: the HUD layout editor's
+        // pictures of the old one go (the game takes them again in the next race, hud.c).
+        int look = zh ? 0 : (int)[gd integerForKey:@"legacyui"];
+        ini = ini_set(ini, @"LegacyUI", look);
+        if (look != [gd integerForKey:@"legacyui_shots"]) {
+            [NSFileManager.defaultManager removeItemAtPath:[game stringByAppendingPathComponent:@"hudshots"] error:nil];
+            [gd setInteger:look forKey:@"legacyui_shots"];
+        }
         [ini writeToFile:inif atomically:YES encoding:NSUTF8StringEncoding error:nil];
         [self say:@"Loading the shop..." error:NO];
         shop_sync(game, API[srv]);

@@ -48,7 +48,9 @@ public class HudEditorActivity extends Activity {
     // The real screen around the game's 1280x720 (runtime gpu_wide / gpu_tall): OX game pixels more on each side of a
     // screen wider than 16:9, OY above and below on a less wide one (tablets). 0 with "16:9 with bars" (options wide=0).
     float OX = 0, OY = 0;
+    boolean classic;                                   // Settings > Interface = Classic blue: the buttons' blue pictures
     void screenShape() {
+        classic = getSharedPreferences("login", MODE_PRIVATE).getInt("legacyui", 0) == 1;
         android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
         getWindowManager().getDefaultDisplay().getRealMetrics(dm);
         float sw = Math.max(dm.widthPixels, dm.heightPixels), sh = Math.min(dm.widthPixels, dm.heightPixels);
@@ -289,7 +291,9 @@ public class HudEditorActivity extends Activity {
         return b;
     }
 
+    // the button as touch_ui.c paints it for the look that is on (assets written by the bench: CK_ARTDUMP)
     Bitmap assetPic(String name) {
+        if (classic) try (InputStream in = getAssets().open(name + "_classic.png")) { return BitmapFactory.decodeStream(in); } catch (Exception e) { }
         try (InputStream in = getAssets().open(name + ".png")) { return BitmapFactory.decodeStream(in); } catch (Exception e) { return null; }
     }
     void loadPictures() {
@@ -461,7 +465,12 @@ public class HudEditorActivity extends Activity {
                 RectF r = rect(e);
                 if (e.pic != null) {
                     pic.setAlpha(e.touch ? (int) (255 * Math.min(1f, opacity / 0.6f * 0.8f)) : 255);
-                    c.drawBitmap(e.pic, null, r, pic);
+                    RectF d = r;
+                    if (e.touch && e.pic.getWidth() > 0) {            // steering and the pedals are taller than their circle
+                        float hh = r.width() * e.pic.getHeight() / e.pic.getWidth() / 2;
+                        d = new RectF(r.left, r.centerY() - hh, r.right, r.centerY() + hh);
+                    }
+                    c.drawBitmap(e.pic, null, d, pic);
                 } else {                                      // no picture yet: a plain box
                     fill.setColor(0x14FFFFFF);
                     if (e.touch) c.drawOval(r, fill); else c.drawRoundRect(r, 8, 8, fill);
