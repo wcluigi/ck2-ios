@@ -7563,9 +7563,9 @@ L_009e4900:;
   /* 009e496c jmp 0x4a3b52 */ goto L_004a3b52;
 L_009e4971:;
   /* 009e4971 mov esi, 0x9e4840 */ { esi = (u32)(0x9e4840u); }
-  /* 009e4976 call 0x9e4bad */ esp -= 4; M32(esp) = 0x9e497bu; SAVEALL; F_009e4bad(c); ABI_CHECK(0x9e4badu, 0x9e4976u); RETCHK(0x9e497bu, 0x9e4976u); LOADALL;
+  /* 009e4976 call 0x9e4c3c */ esp -= 4; M32(esp) = 0x9e497bu; SAVEALL; F_009e4c3c(c); ABI_CHECK(0x9e4c3cu, 0x9e4976u); RETCHK(0x9e497bu, 0x9e4976u); LOADALL;
   /* 009e497b xor edx, edx */ { u32 a_ = edx, b_ = edx; u32 r_ = a_ ^ b_; SETFC(OP_LOGIC, 0, 0, r_, 4); edx = (u32)(r_); }
-  /* 009e497d call 0x9e4be0 */ esp -= 4; M32(esp) = 0x9e4982u; SAVEALL; F_009e4be0(c); ABI_CHECK(0x9e4be0u, 0x9e497du); RETCHK(0x9e4982u, 0x9e497du); LOADALL;
+  /* 009e497d call 0x9e4c6f */ esp -= 4; M32(esp) = 0x9e4982u; SAVEALL; F_009e4c6f(c); ABI_CHECK(0x9e4c6fu, 0x9e497du); RETCHK(0x9e4982u, 0x9e497du); LOADALL;
   /* 009e4982 test edi, edi */ { u32 a_ = edi, b_ = edi; u32 r_ = a_ & b_; SETFC(OP_LOGIC, 0, 0, r_, 4); }
   /* 009e4984 je 0x9e4997 */ if (ZF_) goto L_009e4997;
   /* 009e4986 mov dword ptr [0x9e4800], edi */ { const u32 m_ = (u32)(0x9e4800u); M32(m_) = (u32)(edi); }
@@ -7885,7 +7885,7 @@ L_004a41aa:;
   /* 004a42af mov esi, eax */ { esi = (u32)(eax); }
   /* 004a42b1 mov dword ptr [ebp - 4], edi */ { const u32 m_ = (u32)(ebp + 0xfffffffcu); M32(m_) = (u32)(edi); }
   /* 004a42b4 call 0x43ee60 */ esp -= 4; M32(esp) = 0x4a42b9u; SAVEALL; F_0043ee60(c); ABI_CHECK(0x43ee60u, 0x4a42b4u); RETCHK(0x4a42b9u, 0x4a42b4u); LOADALL;
-  /* 004a42b9 jmp 0x9e4b4a */ goto L_009e4b4a;
+  /* 004a42b9 jmp 0x9e4b67 */ goto L_009e4b67;
 L_004a42c0:;
   /* 004a42c0 lea ecx, [ebp - 0x324] */ ecx = (u32)((u32)(ebp + 0xfffffcdcu));
   /* 004a42c6 call 0x403060 */ esp -= 4; M32(esp) = 0x4a42cbu; SAVEALL; F_00403060(c); ABI_CHECK(0x403060u, 0x4a42c6u); RETCHK(0x4a42cbu, 0x4a42c6u); LOADALL;
@@ -7996,8 +7996,8 @@ L_004a42ed:;
   /* 004a44a7 lea ecx, [ebp - 0x298] */ ecx = (u32)((u32)(ebp + 0xfffffd68u));
   /* 004a44ad mov dword ptr [ebp - 4], esi */ { const u32 m_ = (u32)(ebp + 0xfffffffcu); M32(m_) = (u32)(esi); }
   /* 004a44b0 call 0x43ee60 */ esp -= 4; M32(esp) = 0x4a44b5u; SAVEALL; F_0043ee60(c); ABI_CHECK(0x43ee60u, 0x4a44b0u); RETCHK(0x4a44b5u, 0x4a44b0u); LOADALL;
-  /* 004a44b5 cmp edi, 3 */ { u32 a_ = edi, b_ = 0x3u; u32 r_ = (a_ - b_) & 0xffffffffu; SETFC(OP_SUB, a_, b_, r_, 4); }
-  /* 004a44b8 jle 0x4a4542 */ if ((ZF_|LT_)) goto L_004a4542;
+  /* 004a44b5 jmp 0x9e4baf */ goto L_009e4baf;
+L_004a44be:;
   /* 004a44be push 0x64c644 */ { u32 v_ = 0x64c644u; esp -= 4; M32(esp) = v_; }
   /* 004a44c3 lea ecx, [ebp - 0x2d0] */ ecx = (u32)((u32)(ebp + 0xfffffd30u));
   /* 004a44c9 call 0x403060 */ esp -= 4; M32(esp) = 0x4a44ceu; SAVEALL; F_00403060(c); ABI_CHECK(0x403060u, 0x4a44c9u); RETCHK(0x4a44ceu, 0x4a44c9u); LOADALL;
@@ -8255,7 +8255,7 @@ L_004a486e:;
   /* 004a486e mov eax, dword ptr [edi + 8] */ { const u32 m_ = (u32)(edi + 0x8u); eax = (u32)(M32(m_)); }
   /* 004a4871 test eax, eax */ { u32 a_ = eax, b_ = eax; u32 r_ = a_ & b_; SETFC(OP_LOGIC, 0, 0, r_, 4); }
   /* 004a4873 jne 0x4a4a1e */ if (!ZF_) goto L_004a4a1e;
-  /* 004a4879 jmp 0x9e4b1e */ goto L_009e4b1e;
+  /* 004a4879 jmp 0x9e4b3b */ goto L_009e4b3b;
 L_004a4882:;
   /* 004a4882 mov ecx, 0x1f */ { ecx = (u32)(0x1fu); }
   /* 004a4887 lea edi, [ebp - 0xc7] */ edi = (u32)((u32)(ebp + 0xffffff39u));
@@ -8326,7 +8326,7 @@ L_004a4882:;
   /* 004a499e mov esi, eax */ { esi = (u32)(eax); }
   /* 004a49a0 mov dword ptr [ebp - 4], edi */ { const u32 m_ = (u32)(ebp + 0xfffffffcu); M32(m_) = (u32)(edi); }
   /* 004a49a3 call 0x43ee60 */ esp -= 4; M32(esp) = 0x4a49a8u; SAVEALL; F_0043ee60(c); ABI_CHECK(0x43ee60u, 0x4a49a3u); RETCHK(0x4a49a8u, 0x4a49a3u); LOADALL;
-  /* 004a49a8 jmp 0x9e4b6e */ goto L_009e4b6e;
+  /* 004a49a8 jmp 0x9e4b8b */ goto L_009e4b8b;
 L_004a49af:;
   /* 004a49af lea ecx, [ebp - 0x3e8] */ ecx = (u32)((u32)(ebp + 0xfffffc18u));
   /* 004a49b5 call 0x403060 */ esp -= 4; M32(esp) = 0x4a49bau; SAVEALL; F_00403060(c); ABI_CHECK(0x403060u, 0x4a49b5u); RETCHK(0x4a49bau, 0x4a49b5u); LOADALL;
@@ -8383,41 +8383,72 @@ L_009e4a6f:;
   /* 009e4a86 mov dword ptr [0x9e4f40], eax */ { const u32 m_ = (u32)(0x9e4f40u); M32(m_) = (u32)(eax); }
   /* 009e4a8b pop eax */ { u32 v_ = M32(esp); esp += 4; eax = (u32)(v_); }
 L_009e4a8c:;
-  /* 009e4a8c mov dl, byte ptr [edi + 8] */ { const u32 m_ = (u32)(edi + 0x8u); edx = (edx & 0xffffff00u) | ((u32)(M8(m_)) & 0xffu); }
-  /* 009e4a8f mov byte ptr [ebx + 0x1bc], dl */ { const u32 m_ = (u32)(ebx + 0x1bcu); M8(m_) = (u8)((edx & 0xffu)); }
-  /* 009e4a95 jmp 0x4a3fce */ goto L_004a3fce;
-L_009e4b1e:;
-  /* 009e4b1e mov dword ptr [0x9e4f40], 0xffffffff */ { const u32 m_ = (u32)(0x9e4f40u); M32(m_) = (u32)(0xffffffffu); }
-  /* 009e4b28 cmp dword ptr [edi + 0x10], 0x444c4f47 */ { const u32 m_ = (u32)(edi + 0x10u); u32 a_ = M32(m_), b_ = 0x444c4f47u; u32 r_ = (a_ - b_) & 0xffffffffu; SETFC(OP_SUB, a_, b_, r_, 4); }
-  /* 009e4b2f jne 0x9e4b3c */ if (!ZF_) goto L_009e4b3c;
-  /* 009e4b31 push ecx */ { u32 v_ = ecx; esp -= 4; M32(esp) = v_; }
-  /* 009e4b32 mov ecx, dword ptr [edi + 0x14] */ { const u32 m_ = (u32)(edi + 0x14u); ecx = (u32)(M32(m_)); }
-  /* 009e4b35 mov dword ptr [0x9e4f40], ecx */ { const u32 m_ = (u32)(0x9e4f40u); M32(m_) = (u32)(ecx); }
-  /* 009e4b3b pop ecx */ { u32 v_ = M32(esp); esp += 4; ecx = (u32)(v_); }
-L_009e4b3c:;
-  /* 009e4b3c mov esi, dword ptr [edi + 0xc] */ { const u32 m_ = (u32)(edi + 0xcu); esi = (u32)(M32(m_)); }
-  /* 009e4b3f mov byte ptr [ebp - 0xc8], al */ { const u32 m_ = (u32)(ebp + 0xffffff38u); M8(m_) = (u8)((eax & 0xffu)); }
-  /* 009e4b45 jmp 0x4a4882 */ goto L_004a4882;
-L_009e4b4a:;
-  /* 009e4b4a cmp dword ptr [0x9e4f40], 0 */ { const u32 m_ = (u32)(0x9e4f40u); u32 a_ = M32(m_), b_ = 0x0u; u32 r_ = (a_ - b_) & 0xffffffffu; SETFC(OP_SUB, a_, b_, r_, 4); }
-  /* 009e4b51 jl 0x9e4b62 */ if (LT_) goto L_009e4b62;
-  /* 009e4b53 call 0x9e4b92 */ esp -= 4; M32(esp) = 0x9e4b58u; SAVEALL; F_009e4b92(c); ABI_CHECK(0x9e4b92u, 0x9e4b53u); RETCHK(0x9e4b58u, 0x9e4b53u); LOADALL;
-  /* 009e4b58 push 0x9e4f50 */ { u32 v_ = 0x9e4f50u; esp -= 4; M32(esp) = v_; }
-  /* 009e4b5d jmp 0x4a42c0 */ goto L_004a42c0;
-L_009e4b62:;
-  /* 009e4b62 lea ecx, [ebp - 0x148] */ ecx = (u32)((u32)(ebp + 0xfffffeb8u));
-  /* 009e4b68 push ecx */ { u32 v_ = ecx; esp -= 4; M32(esp) = v_; }
-  /* 009e4b69 jmp 0x4a42c0 */ goto L_004a42c0;
-L_009e4b6e:;
-  /* 009e4b6e cmp dword ptr [0x9e4f40], 0 */ { const u32 m_ = (u32)(0x9e4f40u); u32 a_ = M32(m_), b_ = 0x0u; u32 r_ = (a_ - b_) & 0xffffffffu; SETFC(OP_SUB, a_, b_, r_, 4); }
-  /* 009e4b75 jl 0x9e4b86 */ if (LT_) goto L_009e4b86;
-  /* 009e4b77 call 0x9e4b92 */ esp -= 4; M32(esp) = 0x9e4b7cu; SAVEALL; F_009e4b92(c); ABI_CHECK(0x9e4b92u, 0x9e4b77u); RETCHK(0x9e4b7cu, 0x9e4b77u); LOADALL;
-  /* 009e4b7c push 0x9e4f50 */ { u32 v_ = 0x9e4f50u; esp -= 4; M32(esp) = v_; }
-  /* 009e4b81 jmp 0x4a49af */ goto L_004a49af;
-L_009e4b86:;
-  /* 009e4b86 lea eax, [ebp - 0xc8] */ eax = (u32)((u32)(ebp + 0xffffff38u));
-  /* 009e4b8c push eax */ { u32 v_ = eax; esp -= 4; M32(esp) = v_; }
-  /* 009e4b8d jmp 0x4a49af */ goto L_004a49af;
+  /* 009e4a8c mov dword ptr [0x9e4f44], 0xffffffff */ { const u32 m_ = (u32)(0x9e4f44u); M32(m_) = (u32)(0xffffffffu); }
+  /* 009e4a96 cmp dword ptr [edi + 0x31], 0x50494b53 */ { const u32 m_ = (u32)(edi + 0x31u); u32 a_ = M32(m_), b_ = 0x50494b53u; u32 r_ = (a_ - b_) & 0xffffffffu; SETFC(OP_SUB, a_, b_, r_, 4); }
+  /* 009e4a9d jne 0x9e4aa9 */ if (!ZF_) goto L_009e4aa9;
+  /* 009e4a9f push eax */ { u32 v_ = eax; esp -= 4; M32(esp) = v_; }
+  /* 009e4aa0 mov eax, dword ptr [edi + 0x35] */ { const u32 m_ = (u32)(edi + 0x35u); eax = (u32)(M32(m_)); }
+  /* 009e4aa3 mov dword ptr [0x9e4f44], eax */ { const u32 m_ = (u32)(0x9e4f44u); M32(m_) = (u32)(eax); }
+  /* 009e4aa8 pop eax */ { u32 v_ = M32(esp); esp += 4; eax = (u32)(v_); }
+L_009e4aa9:;
+  /* 009e4aa9 mov dl, byte ptr [edi + 8] */ { const u32 m_ = (u32)(edi + 0x8u); edx = (edx & 0xffffff00u) | ((u32)(M8(m_)) & 0xffu); }
+  /* 009e4aac mov byte ptr [ebx + 0x1bc], dl */ { const u32 m_ = (u32)(ebx + 0x1bcu); M8(m_) = (u8)((edx & 0xffu)); }
+  /* 009e4ab2 jmp 0x4a3fce */ goto L_004a3fce;
+L_009e4b3b:;
+  /* 009e4b3b mov dword ptr [0x9e4f40], 0xffffffff */ { const u32 m_ = (u32)(0x9e4f40u); M32(m_) = (u32)(0xffffffffu); }
+  /* 009e4b45 cmp dword ptr [edi + 0x10], 0x444c4f47 */ { const u32 m_ = (u32)(edi + 0x10u); u32 a_ = M32(m_), b_ = 0x444c4f47u; u32 r_ = (a_ - b_) & 0xffffffffu; SETFC(OP_SUB, a_, b_, r_, 4); }
+  /* 009e4b4c jne 0x9e4b59 */ if (!ZF_) goto L_009e4b59;
+  /* 009e4b4e push ecx */ { u32 v_ = ecx; esp -= 4; M32(esp) = v_; }
+  /* 009e4b4f mov ecx, dword ptr [edi + 0x14] */ { const u32 m_ = (u32)(edi + 0x14u); ecx = (u32)(M32(m_)); }
+  /* 009e4b52 mov dword ptr [0x9e4f40], ecx */ { const u32 m_ = (u32)(0x9e4f40u); M32(m_) = (u32)(ecx); }
+  /* 009e4b58 pop ecx */ { u32 v_ = M32(esp); esp += 4; ecx = (u32)(v_); }
+L_009e4b59:;
+  /* 009e4b59 mov esi, dword ptr [edi + 0xc] */ { const u32 m_ = (u32)(edi + 0xcu); esi = (u32)(M32(m_)); }
+  /* 009e4b5c mov byte ptr [ebp - 0xc8], al */ { const u32 m_ = (u32)(ebp + 0xffffff38u); M8(m_) = (u8)((eax & 0xffu)); }
+  /* 009e4b62 jmp 0x4a4882 */ goto L_004a4882;
+L_009e4b67:;
+  /* 009e4b67 cmp dword ptr [0x9e4f40], 0 */ { const u32 m_ = (u32)(0x9e4f40u); u32 a_ = M32(m_), b_ = 0x0u; u32 r_ = (a_ - b_) & 0xffffffffu; SETFC(OP_SUB, a_, b_, r_, 4); }
+  /* 009e4b6e jl 0x9e4b7f */ if (LT_) goto L_009e4b7f;
+  /* 009e4b70 call 0x9e4c21 */ esp -= 4; M32(esp) = 0x9e4b75u; SAVEALL; F_009e4c21(c); ABI_CHECK(0x9e4c21u, 0x9e4b70u); RETCHK(0x9e4b75u, 0x9e4b70u); LOADALL;
+  /* 009e4b75 push 0x9e4f50 */ { u32 v_ = 0x9e4f50u; esp -= 4; M32(esp) = v_; }
+  /* 009e4b7a jmp 0x4a42c0 */ goto L_004a42c0;
+L_009e4b7f:;
+  /* 009e4b7f lea ecx, [ebp - 0x148] */ ecx = (u32)((u32)(ebp + 0xfffffeb8u));
+  /* 009e4b85 push ecx */ { u32 v_ = ecx; esp -= 4; M32(esp) = v_; }
+  /* 009e4b86 jmp 0x4a42c0 */ goto L_004a42c0;
+L_009e4b8b:;
+  /* 009e4b8b cmp dword ptr [0x9e4f40], 0 */ { const u32 m_ = (u32)(0x9e4f40u); u32 a_ = M32(m_), b_ = 0x0u; u32 r_ = (a_ - b_) & 0xffffffffu; SETFC(OP_SUB, a_, b_, r_, 4); }
+  /* 009e4b92 jl 0x9e4ba3 */ if (LT_) goto L_009e4ba3;
+  /* 009e4b94 call 0x9e4c21 */ esp -= 4; M32(esp) = 0x9e4b99u; SAVEALL; F_009e4c21(c); ABI_CHECK(0x9e4c21u, 0x9e4b94u); RETCHK(0x9e4b99u, 0x9e4b94u); LOADALL;
+  /* 009e4b99 push 0x9e4f50 */ { u32 v_ = 0x9e4f50u; esp -= 4; M32(esp) = v_; }
+  /* 009e4b9e jmp 0x4a49af */ goto L_004a49af;
+L_009e4ba3:;
+  /* 009e4ba3 lea eax, [ebp - 0xc8] */ eax = (u32)((u32)(ebp + 0xffffff38u));
+  /* 009e4ba9 push eax */ { u32 v_ = eax; esp -= 4; M32(esp) = v_; }
+  /* 009e4baa jmp 0x4a49af */ goto L_004a49af;
+L_009e4baf:;
+  /* 009e4baf mov eax, dword ptr [0x9e4f44] */ { const u32 m_ = (u32)(0x9e4f44u); eax = (u32)(M32(m_)); }
+  /* 009e4bb4 cmp eax, -1 */ { u32 a_ = eax, b_ = 0xffffffffu; u32 r_ = (a_ - b_) & 0xffffffffu; SETFC(OP_SUB, a_, b_, r_, 4); }
+  /* 009e4bb7 jne 0x9e4bc1 */ if (!ZF_) goto L_009e4bc1;
+  /* 009e4bb9 xor eax, eax */ { u32 a_ = eax, b_ = eax; u32 r_ = a_ ^ b_; SETFC(OP_LOGIC, 0, 0, r_, 4); eax = (u32)(r_); }
+  /* 009e4bbb cmp edi, 3 */ { u32 a_ = edi, b_ = 0x3u; u32 r_ = (a_ - b_) & 0xffffffffu; SETFC(OP_SUB, a_, b_, r_, 4); }
+  /* 009e4bbe setle al */ { eax = (eax & 0xffffff00u) | ((u32)(((ZF_|LT_)) ? 1u : 0u) & 0xffu); }
+L_009e4bc1:;
+  /* 009e4bc1 test eax, eax */ { u32 a_ = eax, b_ = eax; u32 r_ = a_ & b_; SETFC(OP_LOGIC, 0, 0, r_, 4); }
+  /* 009e4bc3 jne 0x9e4bca */ if (!ZF_) goto L_009e4bca;
+  /* 009e4bc5 jmp 0x4a44be */ goto L_004a44be;
+L_009e4bca:;
+  /* 009e4bca pushal */ { u32 s_ = esp; esp -= 32; M32(esp+28) = eax; M32(esp+24) = ecx; M32(esp+20) = edx; M32(esp+16) = ebx; M32(esp+12) = s_; M32(esp+8) = ebp; M32(esp+4) = esi; M32(esp) = edi; }
+  /* 009e4bcb mov esi, 0x64c644 */ { esi = (u32)(0x64c644u); }
+  /* 009e4bd0 call 0x9e4bf9 */ esp -= 4; M32(esp) = 0x9e4bd5u; SAVEALL; F_009e4bf9(c); ABI_CHECK(0x9e4bf9u, 0x9e4bd0u); RETCHK(0x9e4bd5u, 0x9e4bd0u); LOADALL;
+  /* 009e4bd5 mov edx, 1 */ { edx = (u32)(0x1u); }
+  /* 009e4bda call 0x9e4c6f */ esp -= 4; M32(esp) = 0x9e4bdfu; SAVEALL; F_009e4c6f(c); ABI_CHECK(0x9e4c6fu, 0x9e4bdau); RETCHK(0x9e4bdfu, 0x9e4bdau); LOADALL;
+  /* 009e4bdf mov esi, 0x64c5bc */ { esi = (u32)(0x64c5bcu); }
+  /* 009e4be4 call 0x9e4bf9 */ esp -= 4; M32(esp) = 0x9e4be9u; SAVEALL; F_009e4bf9(c); ABI_CHECK(0x9e4bf9u, 0x9e4be4u); RETCHK(0x9e4be9u, 0x9e4be4u); LOADALL;
+  /* 009e4be9 mov edx, 1 */ { edx = (u32)(0x1u); }
+  /* 009e4bee call 0x9e4c6f */ esp -= 4; M32(esp) = 0x9e4bf3u; SAVEALL; F_009e4c6f(c); ABI_CHECK(0x9e4c6fu, 0x9e4beeu); RETCHK(0x9e4bf3u, 0x9e4beeu); LOADALL;
+  /* 009e4bf3 popal */ { edi = M32(esp); esi = M32(esp+4); ebp = M32(esp+8); ebx = M32(esp+16); edx = M32(esp+20); ecx = M32(esp+24); eax = M32(esp+28); esp += 32; }
+  /* 009e4bf4 jmp 0x4a4542 */ goto L_004a4542;
 }
 
 void F_004a4b80(CPU *c) {
@@ -8453,7 +8484,7 @@ L_004a4b80:;
   /* 004a4be9 push 0x3130 */ { u32 v_ = 0x3130u; esp -= 4; M32(esp) = v_; }
   /* 004a4bee lea eax, [ebp - 0x420] */ eax = (u32)((u32)(ebp + 0xfffffbe0u));
   /* 004a4bf4 call 0x5681f0 */ esp -= 4; M32(esp) = 0x4a4bf9u; SAVEALL; F_005681f0(c); ABI_CHECK(0x5681f0u, 0x4a4bf4u); RETCHK(0x4a4bf9u, 0x4a4bf4u); LOADALL;
-  /* 004a4bf9 jmp 0x9e4b02 */ goto L_009e4b02;
+  /* 004a4bf9 jmp 0x9e4b1f */ goto L_009e4b1f;
 L_004a4bff:;
   /* 004a4bff call 0x464860 */ esp -= 4; M32(esp) = 0x4a4c04u; SAVEALL; F_00464860(c); ABI_CHECK(0x464860u, 0x4a4bffu); RETCHK(0x4a4c04u, 0x4a4bffu); LOADALL;
   /* 004a4c04 mov edx, eax */ { edx = (u32)(eax); }
@@ -8471,12 +8502,12 @@ L_004a4bff:;
   /* 004a4c35 mov esp, ebp */ { esp = (u32)(ebp); }
   /* 004a4c37 pop ebp */ { u32 v_ = M32(esp); esp += 4; ebp = (u32)(v_); }
   /* 004a4c38 ret */ c->popped = M32(esp); esp += 4u; SAVEALL; return;
-L_009e4b02:;
-  /* 009e4b02 push dword ptr [0x9e4800] */ { const u32 m_ = (u32)(0x9e4800u); u32 v_ = M32(m_); esp -= 4; M32(esp) = v_; }
-  /* 009e4b08 lea eax, [ebp - 0x420] */ eax = (u32)((u32)(ebp + 0xfffffbe0u));
-  /* 009e4b0e call 0x5681f0 */ esp -= 4; M32(esp) = 0x9e4b13u; SAVEALL; F_005681f0(c); ABI_CHECK(0x5681f0u, 0x9e4b0eu); RETCHK(0x9e4b13u, 0x9e4b0eu); LOADALL;
-  /* 009e4b13 lea eax, [ebp - 0x420] */ eax = (u32)((u32)(ebp + 0xfffffbe0u));
-  /* 009e4b19 jmp 0x4a4bff */ goto L_004a4bff;
+L_009e4b1f:;
+  /* 009e4b1f push dword ptr [0x9e4800] */ { const u32 m_ = (u32)(0x9e4800u); u32 v_ = M32(m_); esp -= 4; M32(esp) = v_; }
+  /* 009e4b25 lea eax, [ebp - 0x420] */ eax = (u32)((u32)(ebp + 0xfffffbe0u));
+  /* 009e4b2b call 0x5681f0 */ esp -= 4; M32(esp) = 0x9e4b30u; SAVEALL; F_005681f0(c); ABI_CHECK(0x5681f0u, 0x9e4b2bu); RETCHK(0x9e4b30u, 0x9e4b2bu); LOADALL;
+  /* 009e4b30 lea eax, [ebp - 0x420] */ eax = (u32)((u32)(ebp + 0xfffffbe0u));
+  /* 009e4b36 jmp 0x4a4bff */ goto L_004a4bff;
 }
 
 void F_004a4c40(CPU *c) {
@@ -9453,7 +9484,7 @@ L_004a59e7:;
   /* 004a5a1b call 0x4a2870 */ esp -= 4; M32(esp) = 0x4a5a20u; SAVEALL; F_004a2870(c); ABI_CHECK(0x4a2870u, 0x4a5a1bu); RETCHK(0x4a5a20u, 0x4a5a1bu); LOADALL;
   /* 004a5a20 add esp, 4 */ { u32 a_ = esp, b_ = 0x4u; u32 r_ = (a_ + b_) & 0xffffffffu; SETFC(OP_ADD, a_, b_, r_, 4); esp = (u32)(r_); }
   /* 004a5a23 mov dword ptr [ebp - 4], 6 */ { const u32 m_ = (u32)(ebp + 0xfffffffcu); M32(m_) = (u32)(0x6u); }
-  /* 004a5a2a jmp 0x9e4a9a */ goto L_009e4a9a;
+  /* 004a5a2a jmp 0x9e4ab7 */ goto L_009e4ab7;
 L_004a5a30:;
   /* 004a5a30 call 0x5224b0 */ esp -= 4; M32(esp) = 0x4a5a35u; SAVEALL; F_005224b0(c); ABI_CHECK(0x5224b0u, 0x4a5a30u); RETCHK(0x4a5a35u, 0x4a5a30u); LOADALL;
   /* 004a5a35 mov dword ptr [ebp - 4], 0xffffffff */ { const u32 m_ = (u32)(ebp + 0xfffffffcu); M32(m_) = (u32)(0xffffffffu); }
@@ -9710,40 +9741,40 @@ L_004a5d6e:;
   /* 004a5d83 mov esp, ebp */ { esp = (u32)(ebp); }
   /* 004a5d85 pop ebp */ { u32 v_ = M32(esp); esp += 4; ebp = (u32)(v_); }
   /* 004a5d86 ret 4 */ c->popped = M32(esp); esp += 8u; SAVEALL; return;
-L_009e4a9a:;
-  /* 009e4a9a cmp dword ptr [0x9e480c], 0 */ { const u32 m_ = (u32)(0x9e480cu); u32 a_ = M32(m_), b_ = 0x0u; u32 r_ = (a_ - b_) & 0xffffffffu; SETFC(OP_SUB, a_, b_, r_, 4); }
-  /* 009e4aa1 jle 0x9e4af7 */ if ((ZF_|LT_)) goto L_009e4af7;
-  /* 009e4aa3 cmp dword ptr [0x9e480c], 0x3e8 */ { const u32 m_ = (u32)(0x9e480cu); u32 a_ = M32(m_), b_ = 0x3e8u; u32 r_ = (a_ - b_) & 0xffffffffu; SETFC(OP_SUB, a_, b_, r_, 4); }
-  /* 009e4aad jge 0x9e4af7 */ if (!LT_) goto L_009e4af7;
-  /* 009e4aaf pushal */ { u32 s_ = esp; esp -= 32; M32(esp+28) = eax; M32(esp+24) = ecx; M32(esp+20) = edx; M32(esp+16) = ebx; M32(esp+12) = s_; M32(esp+8) = ebp; M32(esp+4) = esi; M32(esp) = edi; }
-  /* 009e4ab0 mov esi, eax */ { esi = (u32)(eax); }
-  /* 009e4ab2 lea edx, [esi + 4] */ edx = (u32)((u32)(esi + 0x4u));
-  /* 009e4ab5 cmp dword ptr [esi + 0x18], 0x10 */ { const u32 m_ = (u32)(esi + 0x18u); u32 a_ = M32(m_), b_ = 0x10u; u32 r_ = (a_ - b_) & 0xffffffffu; SETFC(OP_SUB, a_, b_, r_, 4); }
-  /* 009e4ab9 jb 0x9e4abe */ if (CF_) goto L_009e4abe;
-  /* 009e4abb mov edx, dword ptr [esi + 4] */ { const u32 m_ = (u32)(esi + 0x4u); edx = (u32)(M32(m_)); }
-L_009e4abe:;
-  /* 009e4abe push dword ptr [0x9e480c] */ { const u32 m_ = (u32)(0x9e480cu); u32 v_ = M32(m_); esp -= 4; M32(esp) = v_; }
-  /* 009e4ac4 push edx */ { u32 v_ = edx; esp -= 4; M32(esp) = v_; }
-  /* 009e4ac5 push 0x9e487c */ { u32 v_ = 0x9e487cu; esp -= 4; M32(esp) = v_; }
-  /* 009e4aca push 0x9e4f00 */ { u32 v_ = 0x9e4f00u; esp -= 4; M32(esp) = v_; }
-  /* 009e4acf call 0x5fe9aa */ esp -= 4; M32(esp) = 0x9e4ad4u; SAVEALL; F_005fe9aa(c); ABI_CHECK(0x5fe9aau, 0x9e4acfu); RETCHK(0x9e4ad4u, 0x9e4acfu); LOADALL;
-  /* 009e4ad4 add esp, 0x10 */ { u32 a_ = esp, b_ = 0x10u; u32 r_ = (a_ + b_) & 0xffffffffu; SETFC(OP_ADD, a_, b_, r_, 4); esp = (u32)(r_); }
-  /* 009e4ad7 mov eax, 0x9e4f00 */ { eax = (u32)(0x9e4f00u); }
-L_009e4adc:;
-  /* 009e4adc cmp byte ptr [eax], 0 */ { const u32 m_ = (u32)(eax); u32 a_ = M8(m_), b_ = 0x0u; u32 r_ = (a_ - b_) & 0xffu; SETFC(OP_SUB, a_, b_, r_, 1); }
-  /* 009e4adf je 0x9e4ae4 */ if (ZF_) goto L_009e4ae4;
-  /* 009e4ae1 inc eax */ { u32 a_ = eax; u32 r_ = (a_ + 1u) & 0xffffffffu; eax = (u32)(r_); SETF(OP_INC, a_, 1, r_, 4); }
-  /* 009e4ae2 jmp 0x9e4adc */ goto L_009e4adc;
-L_009e4ae4:;
-  /* 009e4ae4 sub eax, 0x9e4f00 */ { u32 a_ = eax, b_ = 0x9e4f00u; u32 r_ = (a_ - b_) & 0xffffffffu; SETFC(OP_SUB, a_, b_, r_, 4); eax = (u32)(r_); }
-  /* 009e4ae9 push eax */ { u32 v_ = eax; esp -= 4; M32(esp) = v_; }
-  /* 009e4aea push 0x9e4f00 */ { u32 v_ = 0x9e4f00u; esp -= 4; M32(esp) = v_; }
-  /* 009e4aef mov ecx, esi */ { ecx = (u32)(esi); }
-  /* 009e4af1 call 0x404420 */ esp -= 4; M32(esp) = 0x9e4af6u; SAVEALL; F_00404420(c); ABI_CHECK(0x404420u, 0x9e4af1u); RETCHK(0x9e4af6u, 0x9e4af1u); LOADALL;
-  /* 009e4af6 popal */ { edi = M32(esp); esi = M32(esp+4); ebp = M32(esp+8); ebx = M32(esp+16); edx = M32(esp+20); ecx = M32(esp+24); eax = M32(esp+28); esp += 32; }
-L_009e4af7:;
-  /* 009e4af7 mov esi, dword ptr [ebx + 0x170] */ { const u32 m_ = (u32)(ebx + 0x170u); esi = (u32)(M32(m_)); }
-  /* 009e4afd jmp 0x4a5a30 */ goto L_004a5a30;
+L_009e4ab7:;
+  /* 009e4ab7 cmp dword ptr [0x9e480c], 0 */ { const u32 m_ = (u32)(0x9e480cu); u32 a_ = M32(m_), b_ = 0x0u; u32 r_ = (a_ - b_) & 0xffffffffu; SETFC(OP_SUB, a_, b_, r_, 4); }
+  /* 009e4abe jle 0x9e4b14 */ if ((ZF_|LT_)) goto L_009e4b14;
+  /* 009e4ac0 cmp dword ptr [0x9e480c], 0x3e8 */ { const u32 m_ = (u32)(0x9e480cu); u32 a_ = M32(m_), b_ = 0x3e8u; u32 r_ = (a_ - b_) & 0xffffffffu; SETFC(OP_SUB, a_, b_, r_, 4); }
+  /* 009e4aca jge 0x9e4b14 */ if (!LT_) goto L_009e4b14;
+  /* 009e4acc pushal */ { u32 s_ = esp; esp -= 32; M32(esp+28) = eax; M32(esp+24) = ecx; M32(esp+20) = edx; M32(esp+16) = ebx; M32(esp+12) = s_; M32(esp+8) = ebp; M32(esp+4) = esi; M32(esp) = edi; }
+  /* 009e4acd mov esi, eax */ { esi = (u32)(eax); }
+  /* 009e4acf lea edx, [esi + 4] */ edx = (u32)((u32)(esi + 0x4u));
+  /* 009e4ad2 cmp dword ptr [esi + 0x18], 0x10 */ { const u32 m_ = (u32)(esi + 0x18u); u32 a_ = M32(m_), b_ = 0x10u; u32 r_ = (a_ - b_) & 0xffffffffu; SETFC(OP_SUB, a_, b_, r_, 4); }
+  /* 009e4ad6 jb 0x9e4adb */ if (CF_) goto L_009e4adb;
+  /* 009e4ad8 mov edx, dword ptr [esi + 4] */ { const u32 m_ = (u32)(esi + 0x4u); edx = (u32)(M32(m_)); }
+L_009e4adb:;
+  /* 009e4adb push dword ptr [0x9e480c] */ { const u32 m_ = (u32)(0x9e480cu); u32 v_ = M32(m_); esp -= 4; M32(esp) = v_; }
+  /* 009e4ae1 push edx */ { u32 v_ = edx; esp -= 4; M32(esp) = v_; }
+  /* 009e4ae2 push 0x9e487c */ { u32 v_ = 0x9e487cu; esp -= 4; M32(esp) = v_; }
+  /* 009e4ae7 push 0x9e4f00 */ { u32 v_ = 0x9e4f00u; esp -= 4; M32(esp) = v_; }
+  /* 009e4aec call 0x5fe9aa */ esp -= 4; M32(esp) = 0x9e4af1u; SAVEALL; F_005fe9aa(c); ABI_CHECK(0x5fe9aau, 0x9e4aecu); RETCHK(0x9e4af1u, 0x9e4aecu); LOADALL;
+  /* 009e4af1 add esp, 0x10 */ { u32 a_ = esp, b_ = 0x10u; u32 r_ = (a_ + b_) & 0xffffffffu; SETFC(OP_ADD, a_, b_, r_, 4); esp = (u32)(r_); }
+  /* 009e4af4 mov eax, 0x9e4f00 */ { eax = (u32)(0x9e4f00u); }
+L_009e4af9:;
+  /* 009e4af9 cmp byte ptr [eax], 0 */ { const u32 m_ = (u32)(eax); u32 a_ = M8(m_), b_ = 0x0u; u32 r_ = (a_ - b_) & 0xffu; SETFC(OP_SUB, a_, b_, r_, 1); }
+  /* 009e4afc je 0x9e4b01 */ if (ZF_) goto L_009e4b01;
+  /* 009e4afe inc eax */ { u32 a_ = eax; u32 r_ = (a_ + 1u) & 0xffffffffu; eax = (u32)(r_); SETF(OP_INC, a_, 1, r_, 4); }
+  /* 009e4aff jmp 0x9e4af9 */ goto L_009e4af9;
+L_009e4b01:;
+  /* 009e4b01 sub eax, 0x9e4f00 */ { u32 a_ = eax, b_ = 0x9e4f00u; u32 r_ = (a_ - b_) & 0xffffffffu; SETFC(OP_SUB, a_, b_, r_, 4); eax = (u32)(r_); }
+  /* 009e4b06 push eax */ { u32 v_ = eax; esp -= 4; M32(esp) = v_; }
+  /* 009e4b07 push 0x9e4f00 */ { u32 v_ = 0x9e4f00u; esp -= 4; M32(esp) = v_; }
+  /* 009e4b0c mov ecx, esi */ { ecx = (u32)(esi); }
+  /* 009e4b0e call 0x404420 */ esp -= 4; M32(esp) = 0x9e4b13u; SAVEALL; F_00404420(c); ABI_CHECK(0x404420u, 0x9e4b0eu); RETCHK(0x9e4b13u, 0x9e4b0eu); LOADALL;
+  /* 009e4b13 popal */ { edi = M32(esp); esi = M32(esp+4); ebp = M32(esp+8); ebx = M32(esp+16); edx = M32(esp+20); ecx = M32(esp+24); eax = M32(esp+28); esp += 32; }
+L_009e4b14:;
+  /* 009e4b14 mov esi, dword ptr [ebx + 0x170] */ { const u32 m_ = (u32)(ebx + 0x170u); esi = (u32)(M32(m_)); }
+  /* 009e4b1a jmp 0x4a5a30 */ goto L_004a5a30;
 }
 
 void F_004a5d90(CPU *c) {

@@ -7105,11 +7105,12 @@ L_0051c677:;
   /* 0051c67f pop esi */ { u32 v_ = M32(esp); esp += 4; esi = (u32)(v_); }
   /* 0051c680 ret */ c->popped = M32(esp); esp += 4u; SAVEALL; return;
 L_0051c681:;
-  /* 0051c681 movzx ecx, cl */ { ecx = (u32)((ecx & 0xffu)); }
-  /* 0051c684 push ecx */ { u32 v_ = ecx; esp -= 4; M32(esp) = v_; }
-  /* 0051c685 call dword ptr [0x62e520] */ { const u32 m_ = (u32)(0x62e520u); u32 t_ = M32(m_); esp -= 4; M32(esp) = 0x51c68bu; SAVEALL; call_ind(c, t_); RETCHK(0x51c68bu, 0x51c685u); LOADALL; }
+  /* 0051c681 push 1 */ { u32 v_ = 0x1u; esp -= 4; M32(esp) = v_; }
+  /* 0051c683 call dword ptr [0x62e520] */ { const u32 m_ = (u32)(0x62e520u); u32 t_ = M32(m_); esp -= 4; M32(esp) = 0x51c689u; SAVEALL; call_ind(c, t_); RETCHK(0x51c689u, 0x51c683u); LOADALL; }
+  /* 0051c689 test eax, eax */ { u32 a_ = eax, b_ = eax; u32 r_ = a_ & b_; SETFC(OP_LOGIC, 0, 0, r_, 4); }
 L_0051c68b:;
-  /* 0051c68b ret */ c->popped = M32(esp); esp += 4u; SAVEALL; return;
+  /* 0051c68b js 0x51c681 */ if (SF_) goto L_0051c681;
+  /* 0051c68d ret */ c->popped = M32(esp); esp += 4u; SAVEALL; return;
 L_009dd261:;
   /* 009dd261 cmp dword ptr [0x9dd808], 0 */ { const u32 m_ = (u32)(0x9dd808u); u32 a_ = M32(m_), b_ = 0x0u; u32 r_ = (a_ - b_) & 0xffffffffu; SETFC(OP_SUB, a_, b_, r_, 4); }
   /* 009dd268 je 0x9dd26c */ if (ZF_) goto L_009dd26c;

@@ -4381,7 +4381,7 @@ L_00528970:;
   /* 005289be push eax */ { u32 v_ = eax; esp -= 4; M32(esp) = v_; }
   /* 005289bf push ebx */ { u32 v_ = ebx; esp -= 4; M32(esp) = v_; }
   /* 005289c0 mov ecx, edi */ { ecx = (u32)(edi); }
-  /* 005289c2 call 0x528ae0 */ esp -= 4; M32(esp) = 0x5289c7u; SAVEALL; F_00528ae0(c); ABI_CHECK(0x528ae0u, 0x5289c2u); RETCHK(0x5289c7u, 0x5289c2u); LOADALL;
+  /* 005289c2 call 0x9e8f00 */ esp -= 4; M32(esp) = 0x5289c7u; SAVEALL; F_009e8f00(c); ABI_CHECK(0x9e8f00u, 0x5289c2u); RETCHK(0x5289c7u, 0x5289c2u); LOADALL;
   /* 005289c7 test al, al */ { u32 a_ = (eax & 0xffu), b_ = (eax & 0xffu); u32 r_ = a_ & b_; SETFC(OP_LOGIC, 0, 0, r_, 1); }
   /* 005289c9 je 0x5289f1 */ if (ZF_) goto L_005289f1;
   /* 005289cb test ebx, ebx */ { u32 a_ = ebx, b_ = ebx; u32 r_ = a_ & b_; SETFC(OP_LOGIC, 0, 0, r_, 4); }

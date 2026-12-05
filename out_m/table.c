@@ -15064,6 +15064,14 @@ const FnEnt ck_fn_table[] = {
   {0x009de472u, F_009de472},
   {0x009de720u, F_009de720},
   {0x009dea58u, F_009dea58},
+  {0x009dee72u, F_009dee72},
+  {0x009deea7u, F_009deea7},
+  {0x009deeb4u, F_009deeb4},
+  {0x009deec6u, F_009deec6},
+  {0x009deedbu, F_009deedb},
+  {0x009deef0u, F_009deef0},
+  {0x009def07u, F_009def07},
+  {0x009def21u, F_009def21},
   {0x009dfe00u, F_009dfe00},
   {0x009dfe49u, F_009dfe49},
   {0x009dffa8u, F_009dffa8},
@@ -15132,9 +15140,10 @@ const FnEnt ck_fn_table[] = {
   {0x009e499du, F_009e499d},
   {0x009e49e0u, F_009e49e0},
   {0x009e49f9u, F_009e49f9},
-  {0x009e4b92u, F_009e4b92},
-  {0x009e4badu, F_009e4bad},
-  {0x009e4be0u, F_009e4be0},
+  {0x009e4bf9u, F_009e4bf9},
+  {0x009e4c21u, F_009e4c21},
+  {0x009e4c3cu, F_009e4c3c},
+  {0x009e4c6fu, F_009e4c6f},
   {0x009e5100u, F_009e5100},
   {0x009e5121u, F_009e5121},
   {0x009e51dfu, F_009e51df},
@@ -15147,6 +15156,7 @@ const FnEnt ck_fn_table[] = {
   {0x009e5422u, F_009e5422},
   {0x009e5430u, F_009e5430},
   {0x009e54bfu, F_009e54bf},
+  {0x009e8f00u, F_009e8f00},
   {0x10001000u, F_10001000},
   {0x1000101bu, F_1000101b},
   {0x1000103cu, F_1000103c},
@@ -17237,7 +17247,7 @@ const FnEnt ck_fn_table[] = {
   {0x1040a9d0u, F_1040a9d0},
   {0x1040a9dbu, F_1040a9db},
 };
-const u32 ck_fn_count = 17236;
+const u32 ck_fn_count = 17246;
 const u32 ck_entry = 0x005feba2u;
 const u32 ck_code_ranges[][2] = {{0x401000u, 0x62d000u}, {0x62d000u, 0x62e000u}, {0x9c1000u, 0x9c2000u}, {0x9c4000u, 0x9c5000u}, {0x9c5000u, 0x9c7000u}, {0x9dd000u, 0x9de000u}, {0x9de000u, 0x9e0000u}, {0x9e0000u, 0x9e1000u}, {0x9e1000u, 0x9e2000u}, {0x9e2000u, 0x9e4000u}, {0x9e4000u, 0x9e5000u}, {0x9e5000u, 0x9e9000u}, {0x10001000u, 0x10008000u}, {0x10101000u, 0x1010d000u}, {0x10201000u, 0x1020b000u}, {0x10301000u, 0x10309000u}, {0x10401000u, 0x1040b000u}};
 const u32 ck_code_range_count = 17;
