@@ -1,28 +1,5 @@
 #include "funcs.h"
 
-void F_005fae00(CPU *c) {
-  NATIVE_HOOK(0x5fae00u) REGS; LOADALL;
-L_005fae00:;
-  /* 005fae00 mov edx, dword ptr [esp + 8] */ { const u32 m_ = (u32)(esp + 0x8u); edx = (u32)(M32(m_)); }
-  /* 005fae04 test edx, edx */ { u32 a_ = edx, b_ = edx; u32 r_ = a_ & b_; SETFC(OP_LOGIC, 0, 0, r_, 4); }
-  /* 005fae06 je 0x5fae25 */ if (ZF_) goto L_005fae25;
-  /* 005fae08 mov ecx, dword ptr [esp + 0xc] */ { const u32 m_ = (u32)(esp + 0xcu); ecx = (u32)(M32(m_)); }
-  /* 005fae0c test ecx, ecx */ { u32 a_ = ecx, b_ = ecx; u32 r_ = a_ & b_; SETFC(OP_LOGIC, 0, 0, r_, 4); }
-  /* 005fae0e je 0x5fae25 */ if (ZF_) goto L_005fae25;
-  /* 005fae10 mov eax, dword ptr [esp + 4] */ { const u32 m_ = (u32)(esp + 0x4u); eax = (u32)(M32(m_)); }
-  /* 005fae14 push esi */ { u32 v_ = esi; esp -= 4; M32(esp) = v_; }
-  /* 005fae15 mov esi, dword ptr [eax + 0x14] */ { const u32 m_ = (u32)(eax + 0x14u); esi = (u32)(M32(m_)); }
-  /* 005fae18 mov dword ptr [edx], esi */ { const u32 m_ = (u32)(edx); M32(m_) = (u32)(esi); }
-  /* 005fae1a mov eax, dword ptr [eax + 0xc] */ { const u32 m_ = (u32)(eax + 0xcu); eax = (u32)(M32(m_)); }
-  /* 005fae1d mov dword ptr [ecx], eax */ { const u32 m_ = (u32)(ecx); M32(m_) = (u32)(eax); }
-  /* 005fae1f xor eax, eax */ { u32 a_ = eax, b_ = eax; u32 r_ = a_ ^ b_; SETFC(OP_LOGIC, 0, 0, r_, 4); eax = (u32)(r_); }
-  /* 005fae21 pop esi */ { u32 v_ = M32(esp); esp += 4; esi = (u32)(v_); }
-  /* 005fae22 ret 0xc */ c->popped = M32(esp); esp += 16u; SAVEALL; return;
-L_005fae25:;
-  /* 005fae25 mov eax, 0x80004003 */ { eax = (u32)(0x80004003u); }
-  /* 005fae2a ret 0xc */ c->popped = M32(esp); esp += 16u; SAVEALL; return;
-}
-
 void F_005fae30(CPU *c) {
   NATIVE_HOOK(0x5fae30u) REGS; LOADALL;
 L_005fae30:;
@@ -6636,4 +6613,10 @@ L_005fe916:;
   /* 005fe925 pop ecx */ { u32 v_ = M32(esp); esp += 4; ecx = (u32)(v_); }
   /* 005fe926 dec eax */ { u32 a_ = eax; u32 r_ = (a_ - 1u) & 0xffffffffu; eax = (u32)(r_); SETF(OP_DEC, a_, 1, r_, 4); }
   /* 005fe927 ret */ c->popped = M32(esp); esp += 4u; SAVEALL; return;
+}
+
+void F_005fe928(CPU *c) {
+  NATIVE_HOOK(0x5fe928u) REGS; LOADALL;
+L_005fe928:;
+  /* 005fe928 jmp dword ptr [0x62e3ec] */ { const u32 m_ = (u32)(0x62e3ecu); u32 t_ = M32(m_); SAVEALL; call_ind(c, t_); return; }
 }
